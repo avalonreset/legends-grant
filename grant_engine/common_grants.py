@@ -4,11 +4,14 @@ These are third-party normalized feeds, not authoritative state endpoints.
 No third-party implementation is vendored or executed. Official notice review
 is required; the source registry must keep upstream notices and feed distinct.
 """
+import http.client
 import json
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import Request, HTTPRedirectHandler, build_opener
 
 from .core import digest, now, public_only, normalize
+from .documents import public_url
 
 HOSTS = {state: "https://" + state + ".api.cg.a6lab.ai" for state in ("ca", "pa", "wa", "md")}
 
@@ -19,7 +22,8 @@ class NoRedirect(HTTPRedirectHandler):
 
 
 def get(url):
-    request = Request(url, headers={"User-Agent": "legends-grant-public/0.2 evidence-prototype"})
+    validated = public_url(url)
+    request = Request(validated, headers={"User-Agent": "legends-grant/0.4 public-evidence"})
     with build_opener(NoRedirect()).open(request, timeout=30) as response:
         raw = response.read(10_000_001)
     if len(raw) > 10_000_000:
@@ -27,7 +31,45 @@ def get(url):
     return public_only(json.loads(raw), redact=True)
 
 
-def discover(base_url, source_id, limit=25, page_size=25, transport=get):
+def _classify_error(exc, page):
+    if isinstance(exc, HTTPError):
+        return (
+            {
+                "error_type": "HTTPError",
+                "code": "source_unavailable",
+                "http_status": exc.code,
+                "page": page,
+            },
+            "source_unavailable",
+            True,
+            "Prototype CommonGrants feed unavailable due to HTTP error; 0 returned records does not mean 0 opportunities exist.",
+        )
+    if isinstance(exc, (URLError, TimeoutError, OSError, http.client.HTTPException)):
+        return (
+            {
+                "error_type": type(exc).__name__,
+                "code": "source_unavailable",
+                "page": page,
+            },
+            "source_unavailable",
+            True,
+            "Prototype CommonGrants feed unavailable due to network or transport error; 0 returned records does not mean 0 opportunities exist.",
+        )
+    return (
+        {
+            "error_type": type(exc).__name__,
+            "code": "schema_error",
+            "page": page,
+        },
+        "schema_error",
+        False,
+        "Prototype CommonGrants feed returned invalid or inconsistent response data; empty or partial output is not authoritative.",
+    )
+
+
+def discover(base_url, source_id, limit=25, page_size=25, transport=None):
+    if transport is None:
+        transport = get
     base_url = base_url.rstrip("/")
     if base_url not in HOSTS.values():
         raise ValueError("Only vetted public AgileSix state hosts are supported")
@@ -36,7 +78,22 @@ def discover(base_url, source_id, limit=25, page_size=25, transport=get):
     if type(limit) is not int or type(page_size) is not int or not 1 <= limit <= 1000 or not 1 <= page_size <= 100:
         raise ValueError("limit 1..1000; page_size 1..100")
     fetched = now()
-    run = {"source_id": source_id, "fetched_at": fetched, "adapter_version": "0.2.0", "complete": False, "bounded": False, "errors": [], "requests": [], "limit": limit, "hit_count": None, "provider": "AgileSix third-party CommonGrants feed", "cost": {"paid_calls": 0}}
+    run = {
+        "source_id": source_id,
+        "fetched_at": fetched,
+        "adapter_version": "0.4.0",
+        "complete": False,
+        "bounded": False,
+        "status": "ok",
+        "source_unavailable": False,
+        "status_detail": "Feed responded normally.",
+        "errors": [],
+        "requests": [],
+        "limit": limit,
+        "hit_count": None,
+        "provider": "AgileSix third-party CommonGrants feed",
+        "cost": {"paid_calls": 0},
+    }
     records, seen = [], set()
     page = 1
     size = min(page_size, limit)
@@ -88,9 +145,17 @@ def discover(base_url, source_id, limit=25, page_size=25, transport=get):
                 break
             page += 1
     except Exception as exc:
-        run["errors"].append({"error_type": type(exc).__name__, "page": page})
+        err, status_label, unavailable, detail = _classify_error(exc, page)
+        run["errors"].append(err)
+        run["status"] = status_label
+        run["source_unavailable"] = unavailable
+        run["status_detail"] = detail
         run["complete"] = False
     run["bounded"] = run["hit_count"] is not None and run["hit_count"] > len(records)
     run["records_returned"] = len(records)
-    run["limitations"] = ["Third-party normalization; review official notices", "Mixed funding instruments and statuses; not all items are open grants", "No keyword or applicant filtering", "No qualification or attachment retrieval", "No closure inferred from absence"]
+    if not run["errors"] and run["hit_count"] == 0 and not records:
+        run["status"] = "empty"
+        run["source_unavailable"] = False
+        run["status_detail"] = "Prototype CommonGrants feed responded normally and reported 0 opportunities."
+    run["limitations"] = ["Third-party normalization; review official notices", "Mixed funding instruments and statuses; not all items are open grants", "No keyword or applicant filtering", "No qualification or attachment retrieval", "No closure inferred from absence or source_unavailable outages"]
     return {"schema_version": 1, "records": records, "run": run}

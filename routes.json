@@ -1,0 +1,449 @@
+{
+  "schema": "legends.routes/v1",
+  "module": "legends-grant",
+  "version": "0.4.0",
+  "updated": "2026-12-02",
+  "cost_model": "$0 public-API and offline runtime; zero paid API calls",
+  "planes": {
+    "offline_local": {
+      "base_url": null,
+      "auth": "none_offline",
+      "env_var": null,
+      "rate_limits": null,
+      "cost_tag": "$0_offline",
+      "notes": "Local registry planning, immutable SQLite evidence ledger, document bundle verification, conservative eligibility review, and offline proposal workbench."
+    },
+    "grants_gov_v1": {
+      "base_url": "https://api.grants.gov/v1/api",
+      "auth": "keyless",
+      "env_var": null,
+      "rate_limits": {
+        "bounded_limit": "1..1000 records per run, page_size 1..100"
+      },
+      "cost_tag": "$0_public_api",
+      "notes": "Official federal legacy search2 and fetchOpportunity endpoints. No API key required; HTTP redirects refused."
+    },
+    "simpler_grants_v1": {
+      "base_url": "https://api.simpler.grants.gov/v1",
+      "auth": "SIMPLER_GRANTS_API_KEY",
+      "env_var": "SIMPLER_GRANTS_API_KEY",
+      "rate_limits": {
+        "requests_per_minute": 60,
+        "requests_per_day": 10000,
+        "min_interval_seconds": 1.0
+      },
+      "cost_tag": "$0_public_api",
+      "notes": "Official HHS Simpler.Grants.gov REST v1 search endpoint. Requires free Login.gov-issued SIMPLER_GRANTS_API_KEY header (X-API-Key). Falls back gracefully without crashing when unset; stores dual IDs (opportunity_id + legacy_opportunity_id) alongside Grants.gov."
+    },
+    "usaspending_v2": {
+      "base_url": "https://api.usaspending.gov/api/v2",
+      "auth": "keyless",
+      "env_var": null,
+      "rate_limits": {
+        "bounded_limit": "1..1000 records per run, page_size 1..100"
+      },
+      "cost_tag": "$0_public_api",
+      "notes": "Official keyless federal historical award spending API. Returns typed historical_award records only (never open competitions)."
+    },
+    "commongrants_prototype": {
+      "base_url": "https://{ca,pa,wa,md}.api.cg.a6lab.ai",
+      "auth": "keyless",
+      "env_var": null,
+      "rate_limits": {
+        "bounded_limit": "1..1000 records per run, page_size 1..100"
+      },
+      "cost_tag": "$0_public_api",
+      "notes": "Four vetted third-party AgileSix CommonGrants state prototype feeds (CA, PA, WA, MD). Distinguishes source_unavailable outages from genuine 0-opportunity responses."
+    },
+    "public_document_https": {
+      "base_url": "https://<explicit-user-url>",
+      "auth": "keyless",
+      "env_var": null,
+      "rate_limits": {
+        "max_bytes": 10000000,
+        "timeout_seconds": 20,
+        "max_redirects": 5
+      },
+      "cost_tag": "$0_public_api",
+      "notes": "Explicit single-URL public HTTPS notice and PDF collection with DNS-pinned SSRF protection and SHA-256 content-addressed receipts."
+    }
+  },
+  "data_sources": [
+    {
+      "source_id": "us-sources-registry",
+      "adapter": null,
+      "plane": "offline_local",
+      "endpoint": "grant_engine/data/us-sources.json",
+      "method": "LOCAL_READ",
+      "auth": "none_offline",
+      "env_var": null,
+      "record_type": "directory",
+      "authority": "curated-source-registry",
+      "cost_tag": "$0_offline",
+      "notes": "115 researched sources across 56 US jurisdictions (50 states, DC, 5 territories) plus national routes."
+    },
+    {
+      "source_id": "grants-gov",
+      "adapter": "grants-gov",
+      "plane": "grants_gov_v1",
+      "endpoint": "https://api.grants.gov/v1/api/search2",
+      "detail_endpoint": "https://api.grants.gov/v1/api/fetchOpportunity",
+      "method": "POST",
+      "auth": "keyless",
+      "env_var": null,
+      "record_type": "opportunity",
+      "authority": "official-federal-index",
+      "cost_tag": "$0_public_api",
+      "notes": "Keyless federal opportunity search and detail retrieval."
+    },
+    {
+      "source_id": "simpler-grants",
+      "adapter": "simpler-grants",
+      "plane": "simpler_grants_v1",
+      "endpoint": "https://api.simpler.grants.gov/v1/opportunities/search",
+      "method": "POST",
+      "auth": "SIMPLER_GRANTS_API_KEY",
+      "env_var": "SIMPLER_GRANTS_API_KEY",
+      "record_type": "opportunity",
+      "authority": "official-federal-index",
+      "cost_tag": "$0_public_api",
+      "rate_limits": {
+        "requests_per_minute": 60,
+        "requests_per_day": 10000
+      },
+      "notes": "Keyed federal opportunity search with dual-ID crosswalk (opportunity_id + legacy_opportunity_id) and graceful keyless fallback."
+    },
+    {
+      "source_id": "usaspending",
+      "adapter": "usaspending",
+      "plane": "usaspending_v2",
+      "endpoint": "https://api.usaspending.gov/api/v2/search/spending_by_award/",
+      "method": "POST",
+      "auth": "keyless",
+      "env_var": null,
+      "record_type": "historical_award",
+      "authority": "official-federal-historical-award",
+      "cost_tag": "$0_public_api",
+      "notes": "Keyless historical federal grant and cooperative agreement award evidence for proposal sector citations."
+    },
+    {
+      "source_id": "commongrants-ca",
+      "adapter": "common-grants",
+      "plane": "commongrants_prototype",
+      "endpoint": "https://ca.api.cg.a6lab.ai/common-grants/opportunities",
+      "method": "GET",
+      "auth": "keyless",
+      "env_var": null,
+      "record_type": "opportunity",
+      "authority": "third-party-normalized",
+      "cost_tag": "$0_public_api",
+      "notes": "Third-party AgileSix CommonGrants prototype feed for California; review official notices."
+    },
+    {
+      "source_id": "commongrants-pa",
+      "adapter": "common-grants",
+      "plane": "commongrants_prototype",
+      "endpoint": "https://pa.api.cg.a6lab.ai/common-grants/opportunities",
+      "method": "GET",
+      "auth": "keyless",
+      "env_var": null,
+      "record_type": "opportunity",
+      "authority": "third-party-normalized",
+      "cost_tag": "$0_public_api",
+      "notes": "Third-party AgileSix CommonGrants prototype feed for Pennsylvania; review official notices."
+    },
+    {
+      "source_id": "commongrants-wa",
+      "adapter": "common-grants",
+      "plane": "commongrants_prototype",
+      "endpoint": "https://wa.api.cg.a6lab.ai/common-grants/opportunities",
+      "method": "GET",
+      "auth": "keyless",
+      "env_var": null,
+      "record_type": "opportunity",
+      "authority": "third-party-normalized",
+      "cost_tag": "$0_public_api",
+      "notes": "Third-party AgileSix CommonGrants prototype feed for Washington; review official notices."
+    },
+    {
+      "source_id": "commongrants-md",
+      "adapter": "common-grants",
+      "plane": "commongrants_prototype",
+      "endpoint": "https://md.api.cg.a6lab.ai/common-grants/opportunities",
+      "method": "GET",
+      "auth": "keyless",
+      "env_var": null,
+      "record_type": "opportunity",
+      "authority": "third-party-normalized",
+      "cost_tag": "$0_public_api",
+      "notes": "Third-party AgileSix CommonGrants prototype feed for Maryland; review official notices."
+    },
+    {
+      "source_id": "public-document-https",
+      "adapter": "collect-document",
+      "plane": "public_document_https",
+      "endpoint": "https://<explicit-user-url>",
+      "method": "GET",
+      "auth": "keyless",
+      "env_var": null,
+      "record_type": "notice_document",
+      "authority": "unassessed",
+      "cost_tag": "$0_public_api",
+      "notes": "Single-URL explicit public HTTPS notice and attachment retrieval with SSRF and DNS-pinning guards."
+    }
+  ],
+  "routes": [
+    {
+      "command": "doctor",
+      "plane": "offline_local",
+      "data_source": "us-sources-registry",
+      "method": "LOCAL_READ",
+      "endpoint": null,
+      "mutability": "read",
+      "network": false,
+      "auth": "none_offline",
+      "cost_tag": "$0_offline",
+      "notes": "Offline readiness check: version, 115-source registry, configured adapters, pypdf availability, and SIMPLER_GRANTS_API_KEY presence boolean."
+    },
+    {
+      "command": "sources",
+      "plane": "offline_local",
+      "data_source": "us-sources-registry",
+      "method": "LOCAL_READ",
+      "endpoint": null,
+      "mutability": "read",
+      "network": false,
+      "auth": "none_offline",
+      "cost_tag": "$0_offline",
+      "notes": "List and filter the 115-source registry by jurisdiction, applicant type, and purpose."
+    },
+    {
+      "command": "plan",
+      "plane": "offline_local",
+      "data_source": "us-sources-registry",
+      "method": "LOCAL_READ",
+      "endpoint": null,
+      "mutability": "read",
+      "network": false,
+      "auth": "none_offline",
+      "cost_tag": "$0_offline",
+      "notes": "Rank candidate sources across 56 jurisdictions and emit structured_discovery vs agent_research tasks."
+    },
+    {
+      "command": "discover grants-gov",
+      "plane": "grants_gov_v1",
+      "data_source": "grants-gov",
+      "method": "POST",
+      "endpoint": "https://api.grants.gov/v1/api/search2",
+      "mutability": "read",
+      "network": true,
+      "auth": "keyless",
+      "cost_tag": "$0_public_api",
+      "notes": "Bounded keyword search and fetchOpportunity detail retrieval from Grants.gov."
+    },
+    {
+      "command": "discover simpler-grants",
+      "plane": "simpler_grants_v1",
+      "data_source": "simpler-grants",
+      "method": "POST",
+      "endpoint": "https://api.simpler.grants.gov/v1/opportunities/search",
+      "mutability": "read",
+      "network": true,
+      "auth": "SIMPLER_GRANTS_API_KEY",
+      "cost_tag": "$0_public_api",
+      "notes": "Bounded REST v1 search on Simpler.Grants.gov with dual-ID crosswalk, 60 req/min pacing, HTTP 429 handling, and graceful keyless fallback."
+    },
+    {
+      "command": "discover usaspending",
+      "plane": "usaspending_v2",
+      "data_source": "usaspending",
+      "method": "POST",
+      "endpoint": "https://api.usaspending.gov/api/v2/search/spending_by_award/",
+      "mutability": "read",
+      "network": true,
+      "auth": "keyless",
+      "cost_tag": "$0_public_api",
+      "notes": "Keyless historical federal grant award search returning typed historical_award evidence records (recipient, award amount, agency, CFDA, period)."
+    },
+    {
+      "command": "discover common-grants",
+      "plane": "commongrants_prototype",
+      "data_source": "commongrants-{ca,pa,wa,md}",
+      "method": "GET",
+      "endpoint": "https://{ca,pa,wa,md}.api.cg.a6lab.ai/common-grants/opportunities",
+      "mutability": "read",
+      "network": true,
+      "auth": "keyless",
+      "cost_tag": "$0_public_api",
+      "notes": "Bounded retrieval from vetted AgileSix CommonGrants state prototype feeds with explicit source_unavailable vs empty status."
+    },
+    {
+      "command": "ingest",
+      "plane": "offline_local",
+      "data_source": "local_sqlite",
+      "method": "LOCAL_WRITE",
+      "endpoint": null,
+      "mutability": "append_only",
+      "network": false,
+      "auth": "none_offline",
+      "cost_tag": "$0_offline",
+      "notes": "Append normalized public opportunity or historical_award packets into immutable SQLite store."
+    },
+    {
+      "command": "search",
+      "plane": "offline_local",
+      "data_source": "local_sqlite",
+      "method": "LOCAL_READ",
+      "endpoint": null,
+      "mutability": "read",
+      "network": false,
+      "auth": "none_offline",
+      "cost_tag": "$0_offline",
+      "notes": "Lexical search over current SQLite evidence with authority, instrument, record_type, and freshness labels."
+    },
+    {
+      "command": "report",
+      "plane": "offline_local",
+      "data_source": "local_sqlite",
+      "method": "LOCAL_READ",
+      "endpoint": null,
+      "mutability": "read",
+      "network": false,
+      "auth": "none_offline",
+      "cost_tag": "$0_offline",
+      "notes": "Render escaped Markdown summary of stored public evidence and run statuses."
+    },
+    {
+      "command": "export",
+      "plane": "offline_local",
+      "data_source": "local_sqlite",
+      "method": "LOCAL_READ",
+      "endpoint": null,
+      "mutability": "read",
+      "network": false,
+      "auth": "none_offline",
+      "cost_tag": "$0_offline",
+      "notes": "Export current snapshot or full observation history (--history) from SQLite store."
+    },
+    {
+      "command": "check",
+      "plane": "offline_local",
+      "data_source": "local_sqlite",
+      "method": "LOCAL_READ",
+      "endpoint": null,
+      "mutability": "read",
+      "network": false,
+      "auth": "none_offline",
+      "cost_tag": "$0_offline",
+      "notes": "Verify SQLite integrity, immutability triggers, revision hashes, and index consistency."
+    },
+    {
+      "command": "replay",
+      "plane": "offline_local",
+      "data_source": "local_sqlite",
+      "method": "LOCAL_WRITE",
+      "endpoint": null,
+      "mutability": "append_only",
+      "network": false,
+      "auth": "none_offline",
+      "cost_tag": "$0_offline",
+      "notes": "Replay exported history packet into an empty SQLite evidence store."
+    },
+    {
+      "command": "changes",
+      "plane": "offline_local",
+      "data_source": "local_json",
+      "method": "LOCAL_READ",
+      "endpoint": null,
+      "mutability": "read",
+      "network": false,
+      "auth": "none_offline",
+      "cost_tag": "$0_offline",
+      "notes": "Diff two current evidence exports without inferring closure from absence."
+    },
+    {
+      "command": "collect-document",
+      "plane": "public_document_https",
+      "data_source": "public-document-https",
+      "method": "GET",
+      "endpoint": "https://<explicit-user-url>",
+      "mutability": "read",
+      "network": true,
+      "auth": "keyless",
+      "cost_tag": "$0_public_api",
+      "notes": "Download one explicit public HTTPS notice or PDF attachment, hash with SHA-256, extract text/links, and write receipt."
+    },
+    {
+      "command": "verify-documents",
+      "plane": "offline_local",
+      "data_source": "local_bundle",
+      "method": "LOCAL_READ",
+      "endpoint": null,
+      "mutability": "read",
+      "network": false,
+      "auth": "none_offline",
+      "cost_tag": "$0_offline",
+      "notes": "Verify saved document bundle receipt and artifact SHA-256 hashes offline."
+    },
+    {
+      "command": "review",
+      "plane": "offline_local",
+      "data_source": "local_private_files",
+      "method": "LOCAL_READ",
+      "endpoint": null,
+      "mutability": "read",
+      "network": false,
+      "auth": "none_offline",
+      "cost_tag": "$0_offline",
+      "notes": "Evaluate verbatim quote-verified eligibility rules against separate private applicant facts."
+    },
+    {
+      "command": "proposal init",
+      "plane": "offline_local",
+      "data_source": "local_private_files",
+      "method": "LOCAL_WRITE",
+      "endpoint": null,
+      "mutability": "write_private",
+      "network": false,
+      "auth": "none_offline",
+      "cost_tag": "$0_offline",
+      "notes": "Alias for proposal scaffold; generates private proposal and applicant facts scaffolds."
+    },
+    {
+      "command": "proposal scaffold",
+      "plane": "offline_local",
+      "data_source": "local_private_files",
+      "method": "LOCAL_WRITE",
+      "endpoint": null,
+      "mutability": "write_private",
+      "network": false,
+      "auth": "none_offline",
+      "cost_tag": "$0_offline",
+      "notes": "Generate offline proposal and private applicant-facts JSON scaffolds."
+    },
+    {
+      "command": "proposal check",
+      "plane": "offline_local",
+      "data_source": "local_private_files",
+      "method": "LOCAL_READ",
+      "endpoint": null,
+      "mutability": "read",
+      "network": false,
+      "auth": "none_offline",
+      "cost_tag": "$0_offline",
+      "notes": "Check deterministic proposal constraints: word limits, exact Decimal cent math, fact_refs, placeholders, attachments."
+    },
+    {
+      "command": "proposal render",
+      "plane": "offline_local",
+      "data_source": "local_private_files",
+      "method": "LOCAL_WRITE",
+      "endpoint": null,
+      "mutability": "write_private",
+      "network": false,
+      "auth": "none_offline",
+      "cost_tag": "$0_offline",
+      "notes": "Render a private Markdown proposal draft package. Never submits automatically."
+    }
+  ]
+}

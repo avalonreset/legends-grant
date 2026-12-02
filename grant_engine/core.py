@@ -310,7 +310,7 @@ def plan(sources, jurisdiction=None, applicant_type=None, purpose=None):
         # Purpose tags are discovery hints, never proof of eligibility.
         score = int(bool(jurisdiction and jurisdiction.upper() in jurisdictions)) * 2 + int(exact_purpose or textual_purpose) + int(applicant_match)
         item = dict(source)
-        item.update(route_score=score, reason={"jurisdiction_match": bool(jurisdiction and jurisdiction.upper() in jurisdictions), "purpose_match": exact_purpose, "purpose_text_hint_match": textual_purpose, "applicant_hint_match": applicant_match}, action="structured_discovery" if source.get("adapter") in ("grants-gov", "common-grants") else "agent_research", eligibility="unassessed")
+        item.update(route_score=score, reason={"jurisdiction_match": bool(jurisdiction and jurisdiction.upper() in jurisdictions), "purpose_match": exact_purpose, "purpose_text_hint_match": textual_purpose, "applicant_hint_match": applicant_match}, action="structured_discovery" if source.get("adapter") in ("grants-gov", "simpler-grants", "usaspending", "common-grants") else "agent_research", eligibility="unassessed")
         if item["action"] == "agent_research":
             item["research_task"] = "Inspect the official source and current notices; preserve dated evidence, administrator, applicant restrictions and cycle. Directory presence does not establish an open grant."
         result.append(item)
@@ -320,7 +320,8 @@ def plan(sources, jurisdiction=None, applicant_type=None, purpose=None):
 def report(packet):
     lines = ["# Public grant evidence report", "", "Discovery evidence only. Eligibility is unassessed; source coverage is not exhaustive.", ""]
     for run in packet.get("runs", []):
-        lines.append(f"- Source {_md_inline(run['source_id'])}: complete={run.get('complete', False)}; fetched {_md_inline(run['fetched_at'])}; errors={len(run.get('errors', []))}")
+        status_note = f"; status={_md_inline(run['status'])}" if run.get("status") else ""
+        lines.append(f"- Source {_md_inline(run['source_id'])}: complete={run.get('complete', False)}; fetched {_md_inline(run['fetched_at'])}; errors={len(run.get('errors', []))}{status_note}")
     for record in packet["records"]:
         title = _md_inline(record["title"])
         lines.extend(["", "## " + title, "", f"- Type: {_md_inline(record['record_type'])}; observed status: {_md_inline(record['status'])}", f"- Source: {_md_inline(record['url'])}", f"- Retrieved: {_md_inline(record['retrieved_at'])}", f"- Identity: {_md_inline(record['source_id'])} / {_md_inline(record['program_id'])} / {_md_inline(record['cycle_id'])}", "- Eligibility: unassessed; inspect governing notice and amendments."])

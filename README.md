@@ -6,7 +6,7 @@
 [![jurisdictions](https://img.shields.io/badge/jurisdictions-56%20US%20%28115%20sources%29-000000?style=flat-square&labelColor=000000&color=ff0000)](grant_engine/data/us-sources.json)
 [![license](https://img.shields.io/github/license/avalonreset/legends-grant?label=license&style=flat-square&labelColor=000000&color=666666)](LICENSE)
 
-**US grant discovery CLI (`grant_engine`), append-only SQLite evidence store, verbatim quote-verified eligibility matcher, and exact-cent proposal checker for coding agents across federal (`Grants.gov`), state (`CommonGrants`), local, tribal, and foundation funding with zero API keys.**
+**US grant discovery CLI (`grant_engine`), append-only SQLite evidence store, verbatim quote-verified eligibility matcher, and exact-cent proposal checker for coding agents across federal (`Grants.gov`, `Simpler.Grants.gov`, `USAspending`), state (`CommonGrants`), local, tribal, and foundation funding with zero paid API keys.**
 
 ![Agent Handoff](assets/cards/r1/slot-1-agent-handoff.svg)
 
@@ -40,7 +40,7 @@ Once [`cto-legends`](https://github.com/avalonreset/cto-legends) is installed, y
 
 Rather than defaulting to federal-only search, `grant_engine plan` routes across a researched 115-source registry (`grant_engine/data/us-sources.json`) covering all 50 US states, Washington DC, 5 US territories (`AS`, `GU`, `MP`, `PR`, `VI`), and national routes:
 
-- **Live no-key feed adapters (`discover`):** Queries bounded public federal opportunities and full details directly from `Grants.gov` (`discover grants-gov --query ...`) and consumes four vetted state `CommonGrants` feeds (`California`, `Pennsylvania`, `Washington`, and `Maryland` via `discover common-grants`), while emitting structured `agent_research` tasks for state and foundation portals without public APIs.
+- **Live public feed and historical-award adapters (`discover`):** Queries bounded public federal opportunities directly from keyless `Grants.gov` (`discover grants-gov --query ...`), optional keyed `Simpler.Grants.gov` REST v1 (`discover simpler-grants` when `SIMPLER_GRANTS_API_KEY` is configured, storing dual IDs with graceful keyless fallback when unset), keyless `USAspending` API v2 historical awards (`discover usaspending --query ...`, emitting typed `historical_award` evidence for proposal sector citations), and four vetted state `CommonGrants` prototype feeds (`California`, `Pennsylvania`, `Washington`, and `Maryland` via `discover common-grants`, clearly separating `source_unavailable` outages from genuine `0 opportunities found` responses), while emitting structured `agent_research` tasks for portals without public APIs. Machine-readable command and source metadata is published in [routes.json](routes.json).
 - **Immutable SQLite revision ledger (`ingest`, `search`, `changes`, `check`):** Stores public opportunity records in an append-only SQLite database protected by SQL triggers (`revision_no_update`, `observation_no_update`, `run_no_update`). Refresh observations never overwrite newer amendments, feed outages never falsely mark an open grant as closed (`closure_inferred: false`), and `grant_engine changes --before ... --after ...` pinpoints material deadline or rule changes across snapshots.
 
 ### 2. SSRF-hardened notice collection and verbatim quote-verified eligibility (`collect-document`, `review`)
@@ -49,7 +49,7 @@ Feed summaries and third-party state portals are leads, not governing legal term
 
 | Surface | `grant_engine` Subcommands | What It Enforces |
 | :--- | :--- | :--- |
-| **Nationwide Planning & Feed Discovery** | `doctor`, `sources`, `plan`, `discover` | Offline registry verification across 56 US jurisdictions, applicant- and purpose-led source ranking, and bounded no-key `grants-gov` and `common-grants` retrieval. |
+| **Nationwide Planning & Feed Discovery** | `doctor`, `sources`, `plan`, `discover` | Offline registry verification across 56 US jurisdictions, applicant- and purpose-led source ranking, bounded `grants-gov`, `simpler-grants` (optional key with graceful fallback), keyless `usaspending` historical awards, and hardened `common-grants` retrieval. |
 | **SQLite Evidence Ledger & Diffing** | `ingest`, `search`, `report`, `export`, `replay`, `changes`, `check` | Append-only SQLite storage with source-authority and funding-instrument labels (`loan_or_mixed_instrument`), snapshot diffing, and cryptographic index verification. |
 | **Official Notice & PDF Collection** | `collect-document`, `verify-documents` | Downloads explicit public HTTPS notices and PDF attachments with DNS-pinned SSRF protection (blocking private IPs, NAT64, 6to4, Teredo, and credentialed URLs), content-addressed SHA-256 receipts, link inventories, and bounded subprocess PDF extraction. |
 | **Verbatim Quote Eligibility Matcher** | `review` | Evaluates reviewed rules (`--review`) against separate private applicant facts (`--facts`). Verifies that every cited rule quote appears verbatim inside a hash-verified, authoritative official notice; any stale document, missing attachment, or unknown fact forces an `unresolved` verdict. |
@@ -76,8 +76,9 @@ python -m grant_engine doctor
 # 2. Build a jurisdiction and applicant discovery plan across the 56-jurisdiction registry
 python -m grant_engine plan --jurisdiction PA --applicant-type business --purpose workforce --output plan.json
 
-# 3. Query live public Grants.gov and state CommonGrants feeds (zero API keys)
+# 3. Query live public federal, historical award, and state CommonGrants feeds (zero paid API keys)
 python -m grant_engine discover grants-gov --query "workforce training" --limit 5 --output federal-sample.json
+python -m grant_engine discover usaspending --query "workforce training" --state PA --limit 5 --output awards-sample.json
 python -m grant_engine discover common-grants --base-url https://pa.api.cg.a6lab.ai --source-id commongrants-pa --limit 5 --output pa-sample.json
 
 # 4. Ingest into the append-only SQLite evidence store, search offline, and verify integrity
@@ -163,12 +164,13 @@ python -m grant_engine doctor
 
 ```text
 Applicant & Jurisdiction Plan (`grant_engine plan`)
-  -> Public adapters (`grants-gov`, `common-grants`, HTTPS `collect-document`)
+  -> Public adapters (`grants-gov`, `simpler-grants`, `usaspending`, `common-grants`, HTTPS `collect-document`)
   -> Immutable SQLite evidence store (`ingest`, `search`, `changes`, `report`, `check`)
   -> Isolated private eligibility review (`review`) & proposal workbench (`proposal`)
 ```
 
-- `grant_engine/`: Standard-library Python 3.11+ runtime (`__main__.py`, `core.py`, `grants_gov.py`, `common_grants.py`, `documents.py`, `search.py`, `qualification.py`, `proposals.py`, and bundled `data/us-sources.json`).
+- `grant_engine/`: Standard-library Python 3.11+ runtime (`__main__.py`, `core.py`, `grants_gov.py`, `simpler_grants.py`, `usaspending.py`, `common_grants.py`, `documents.py`, `search.py`, `qualification.py`, `proposals.py`, and bundled `data/us-sources.json`).
+- `routes.json`: Machine-readable index of every CLI command, data source, auth mode (`none_offline`, `keyless`, `SIMPLER_GRANTS_API_KEY`), and `$0` public-API cost tag.
 - `docs/`: [Grant recipe](docs/GRANT-RECIPE.md), [agent recipe](docs/AGENT-RECIPE.md), [runtime guide](docs/RUNTIME.md), [qualification spec](docs/QUALIFICATION.md), and [proposal workflow](docs/PROPOSAL-WRITING.md).
 - `skills/cto-legends/SKILL.md`: Pinned copy of the central [`cto-legends`](https://github.com/avalonreset/cto-legends) router skill.
 

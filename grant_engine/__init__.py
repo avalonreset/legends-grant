@@ -2,7 +2,11 @@
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
-try:
-    __version__ = version("legends-grant-evidence")
-except PackageNotFoundError:
-    __version__ = (Path(__file__).resolve().parents[1] / "VERSION").read_text().strip()
+_VERSION_FILE = Path(__file__).resolve().parents[1] / "VERSION"
+if _VERSION_FILE.is_file():
+    __version__ = _VERSION_FILE.read_text(encoding="utf-8").strip()
+else:
+    try:
+        __version__ = version("legends-grant-evidence")
+    except PackageNotFoundError:
+        __version__ = "0.0.0"

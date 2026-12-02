@@ -1,10 +1,13 @@
 # Public evidence runtime
 
-Version 0.3.2. Requires Python 3.11 or newer. The core has no third-party runtime
-dependencies, provider keys or paid API calls. The optional `pdf` extra installs
-pypdf for PDF text extraction. After `python -m pip install .`, commands work
-outside the repository. Use `doctor` for offline package readiness. Outputs
-belong in your working directory, outside replaceable router installations.
+Version 0.4.0. Requires Python 3.11 or newer. The core has no third-party runtime
+dependencies or paid API calls; optional `SIMPLER_GRANTS_API_KEY` enables the
+free Simpler.Grants.gov REST v1 lane with graceful keyless fallback when unset.
+The optional `pdf` extra installs pypdf for PDF text extraction. Machine-readable
+command and data-source contracts live in `routes.json`. After
+`python -m pip install .`, commands work outside the repository. Use `doctor` for
+offline package readiness. Outputs belong in your working directory, outside
+replaceable router installations.
 
 ## 1. Plan the sources
 
@@ -28,14 +31,24 @@ Do not treat a failed browser extraction as zero opportunities.
 
 ```powershell
 python -m grant_engine discover grants-gov --query workforce --limit 4 --page-size 2 --output federal-sample.json
+python -m grant_engine discover usaspending --query workforce --state PA --limit 4 --page-size 2 --output awards-sample.json
+python -m grant_engine discover simpler-grants --query workforce --limit 4 --page-size 2 --output simpler-sample.json
 python -m grant_engine discover common-grants --base-url https://wa.api.cg.a6lab.ai --source-id commongrants-wa --limit 4 --page-size 2 --output wa-sample.json
 ```
 
-Grants.gov uses the public search and detail API. CommonGrants accepts only the
-four configured CA, PA, WA and MD AgileSix hosts. It consumes a published feed;
-no upstream application code is installed or vendored. CommonGrants search in
-this version is a bounded list retrieval, not a keyword or semantic search.
-The federal `--query` option does not filter CommonGrants records.
+Grants.gov uses the keyless public search and detail API. USAspending uses the
+keyless API v2 spending search (`POST /api/v2/search/spending_by_award/`) and
+returns typed `historical_award` evidence (`status: archived`) for sector
+citations, never open opportunities. Simpler.Grants.gov uses the REST v1 search
+endpoint when `SIMPLER_GRANTS_API_KEY` is set (60 req/min, 10,000 req/day,
+storing dual IDs alongside legacy Grants.gov IDs) and returns a structured
+`api_key_missing` fallback without crashing when unset. CommonGrants accepts only
+the four configured CA, PA, WA and MD AgileSix hosts and distinguishes
+`source_unavailable` network/HTTP errors from genuine `0 opportunities found`
+(`status: empty`) responses. It consumes a published feed; no upstream
+application code is installed or vendored. CommonGrants search in this version is
+a bounded list retrieval, not a keyword or semantic search. The federal `--query`
+option does not filter CommonGrants records.
 
 Each JSON packet contains public records and a collection run. Inspect run
 errors, expected/observed counts, pagination, bounds and completion. Exit code

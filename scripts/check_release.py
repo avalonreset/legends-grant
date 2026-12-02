@@ -29,6 +29,7 @@ REQUIRED_FILES = [
     "CONTRIBUTING.md",
     "SUPPORT.md",
     "CITATION.cff",
+    "routes.json",
     "docs/GRANT-RECIPE.md",
     "docs/AGENT-RECIPE.md",
     "skills/cto-legends/SKILL.md",
@@ -195,6 +196,18 @@ def main() -> int:
     cff_text = (ROOT / "CITATION.cff").read_text(encoding="utf-8")
     if f'version: "{version}"' not in cff_text:
         issues.append(f"CITATION.cff version does not match {version}")
+
+    routes_path = ROOT / "routes.json"
+    if routes_path.is_file():
+        try:
+            routes_doc = json.loads(routes_path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:
+            issues.append("routes.json is not valid JSON")
+        else:
+            if routes_doc.get("version") != version:
+                issues.append(f"routes.json version {routes_doc.get('version')!r} does not match {version}")
+            if routes_doc.get("module") != EXPECTED_MODULE_ID:
+                issues.append(f"routes.json module must equal '{EXPECTED_MODULE_ID}'")
 
     readme_text = (ROOT / "README.md").read_text(encoding="utf-8")
     if "Agent setup (via `cto-legends`)" not in readme_text:

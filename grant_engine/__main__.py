@@ -2,6 +2,7 @@
 import argparse
 import importlib.util
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -9,6 +10,8 @@ from . import __version__
 from .common_grants import discover as discover_common
 from .core import Store, load_registry, plan, refuse_symlink, report
 from .grants_gov import discover
+from .simpler_grants import API_KEY_ENV as SIMPLER_API_KEY_ENV, discover as discover_simpler
+from .usaspending import discover as discover_usaspending
 
 REGISTRY = Path(__file__).resolve().parent / "data" / "us-sources.json"
 
@@ -103,11 +106,14 @@ def main(argv=None):
         child.add_argument("--purpose")
         child.add_argument("--output")
         child.add_argument("--overwrite", action="store_true", help="Allow overwriting an existing output file")
-    child = sub.add_parser("discover", help="Bounded no-key Grants.gov or public CommonGrants evidence")
-    child.add_argument("adapter", choices=["grants-gov", "common-grants"])
-    child.add_argument("--query")
+    child = sub.add_parser("discover", help="Bounded public discovery: Grants.gov, Simpler.Grants.gov, USAspending, or CommonGrants")
+    child.add_argument("adapter", choices=["grants-gov", "simpler-grants", "usaspending", "common-grants"])
+    child.add_argument("--query", help="Keyword query for grants-gov, simpler-grants, or usaspending")
     child.add_argument("--base-url", help="Vetted public AgileSix CommonGrants host")
     child.add_argument("--source-id", help="commongrants-ca, commongrants-pa, commongrants-wa, commongrants-md")
+    child.add_argument("--state", help="Optional 2-letter US state/territory filter for usaspending")
+    child.add_argument("--start-date", help="Optional YYYY-MM-DD period start for usaspending")
+    child.add_argument("--end-date", help="Optional YYYY-MM-DD period end for usaspending")
     child.add_argument("--limit", type=int, default=25)
     child.add_argument("--page-size", type=int, default=25)
     child.add_argument("--output", required=True)
@@ -166,6 +172,8 @@ def main(argv=None):
             sources = load_registry(REGISTRY)
             write({"ok": True, "version": __version__, "sources": len(sources),
                    "structured_sources": sum(bool(s.get("adapter")) for s in sources),
+                   "adapters": ["grants-gov", "simpler-grants", "usaspending", "common-grants"],
+                   "simpler_grants_api_key_configured": bool(os.environ.get(SIMPLER_API_KEY_ENV, "").strip()),
                    "pdf_text_extraction": importlib.util.find_spec("pypdf") is not None,
                    "network_tested": False, "qualification": "requires explicit reviewed rules and separate facts"})
         elif args.command in ("sources", "plan"):
@@ -180,6 +188,21 @@ def main(argv=None):
                 if not args.query or not args.query.strip():
                     raise InputError("Grants.gov discovery requires --query.")
                 packet = discover(args.query or "", args.limit, args.page_size)
+            elif args.adapter == "simpler-grants":
+                if not args.query or not args.query.strip():
+                    raise InputError("Simpler.Grants.gov discovery requires --query.")
+                packet = discover_simpler(args.query or "", args.limit, args.page_size)
+            elif args.adapter == "usaspending":
+                if not args.query or not args.query.strip():
+                    raise InputError("USAspending historical award discovery requires --query.")
+                packet = discover_usaspending(
+                    args.query or "",
+                    args.limit,
+                    args.page_size,
+                    state=args.state,
+                    start_date=args.start_date,
+                    end_date=args.end_date,
+                )
             else:
                 if args.query is not None:
                     raise InputError("CommonGrants does not support --query. Collect a bounded feed, then use search on the saved evidence.")

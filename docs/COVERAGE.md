@@ -1,6 +1,6 @@
 # Discovery coverage
 
-Research date: **2026-10-01**. The registry is `grant_engine/data/us-sources.json`. This is a set of discovery routes, not a nationwide collection of open grants or a claim of exhaustive funding coverage.
+Research date: **2026-10-01** (federal adapter contract refreshed **2026-12-02**). The registry is `grant_engine/data/us-sources.json`. This is a set of discovery routes, not a nationwide collection of open grants or a claim of exhaustive funding coverage.
 
 ## Counts and their meaning
 
@@ -11,9 +11,9 @@ Research date: **2026-10-01**. The registry is `grant_engine/data/us-sources.jso
 | Jurisdictions represented by those 88 rows | 56 | Exactly 50 states, DC, AS, GU, MP, PR and VI |
 | National discovery/research rows | 23 | Federal sources and administrator, program, private and historical-data routes |
 | Third-party CommonGrants feed rows | 4 | CA, PA, WA and MD AgileSix prototype feeds |
-| Implemented adapter types referenced | 2 | `grants-gov` and `common-grants` |
-| Source rows routed to structured discovery | 5 | One Grants.gov source and four CommonGrants sources |
-| Source rows routed to agent research | 110 | No automated collection connector asserted for these rows |
+| Implemented adapter types referenced | 4 | `grants-gov`, `simpler-grants`, `usaspending`, and `common-grants` |
+| Source rows routed to structured discovery | 7 | Grants.gov, Simpler.Grants.gov, USAspending, and four CommonGrants prototype feeds |
+| Source rows routed to agent research | 108 | No automated collection connector asserted for these rows |
 | Opportunity records contained in this registry | 0 | Source rows are not opportunity evidence records |
 
 Actual opportunity collection counts belong to discovery packets and store exports, together with retrieval timestamps, run limits, errors and completion flags. A configured adapter does not establish a successful live run. This registry assembly made no live collection claim and did not measure national recall. Earlier bounded API observations in the research are not full inventory proofs.
@@ -31,7 +31,7 @@ The four configured CommonGrants base URLs are exactly:
 - https://wa.api.cg.a6lab.ai (`commongrants-wa`)
 - https://md.api.cg.a6lab.ai (`commongrants-md`)
 
-These are **third-party prototype feeds, not official state endpoints**. Their records can overlap official state sources and must not inflate jurisdiction or unique-opportunity counts. Review original funder notices for authority, amendments, deadlines and eligibility. Their live status, completeness and freshness are not established by being present in this file.
+These are **third-party prototype feeds, not official state endpoints**. Their records can overlap official state sources and must not inflate jurisdiction or unique-opportunity counts. Review original funder notices for authority, amendments, deadlines and eligibility. Their live status, completeness and freshness are not established by being present in this file. When a prototype feed fails with a network or HTTP error, `discover common-grants` emits `status: "source_unavailable"` and `source_unavailable: true` so outages are never confused with a genuine `0 opportunities found` (`status: "empty"`) response.
 
 ## What remains incomplete
 
@@ -41,7 +41,7 @@ National directories locate administrators. HUD grantees, workforce boards, land
 
 Funding instruments remain distinct: grants, reimbursements, rebates, loans, tax incentives, prizes, equity, procurement and in-kind benefits are not interchangeable. A program's beneficiary is not necessarily its direct applicant; USDA RBDG, for example, can support businesses through eligible intermediaries without admitting ordinary for-profit businesses as direct grantees.
 
-Only two adapter types are configured. DSIRE's documented APIs, CareerOneStop's authenticated API, Simpler.Grants.gov, SAM.gov and private platform integration surfaces are research routes here, not implemented adapters. Public pages and downloadable guidance do not establish supported bulk access or redistribution rights. No account, subscription or credential was created for this assembly.
+Four adapter types are configured (`grants-gov`, `simpler-grants`, `usaspending`, and `common-grants`), cataloged in machine-readable `routes.json`. `usaspending` emits typed `historical_award` evidence only and never establishes open competitions; `simpler-grants` requires a free Login.gov-issued `SIMPLER_GRANTS_API_KEY` (`60 req/min`, `10,000 req/day`) and falls back gracefully without crashing when unset. DSIRE's documented APIs, CareerOneStop's authenticated API, SAM.gov and private platform integration surfaces remain research routes here, not implemented adapters. Public pages and downloadable guidance do not establish supported bulk access or redistribution rights. No paid subscription or commercial credential was created for this assembly.
 
 ## Validation receipt
 

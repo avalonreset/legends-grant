@@ -2,6 +2,15 @@
 
 All notable changes to `legends-grant` will be documented here.
 
+## 0.4.0 - 2026-12-02
+
+- Added keyless USAspending API v2 historical-award adapter (`grant_engine/usaspending.py`, `discover usaspending`) targeting `POST https://api.usaspending.gov/api/v2/search/spending_by_award/` with strict HTTPS/host/NoRedirect/timeout/10 MB guards and typed `historical_award` evidence records (recipient, award amount, agency, CFDA/assistance listing, period) so proposals can cite real past federal awards without confusing them with open competitions.
+- Added Simpler.Grants.gov REST v1 adapter (`grant_engine/simpler_grants.py`, `discover simpler-grants`) targeting `POST https://api.simpler.grants.gov/v1/opportunities/search` when `SIMPLER_GRANTS_API_KEY` is set, enforcing `60 req/min` / `10,000 req/day` pacing, HTTP 429 structured reporting, strict header redaction, dual-ID storage (`simpler_opportunity_id` + `legacy_opportunity_id` / `grants_gov_id`), and a graceful keyless fallback (`status: "api_key_missing"`) when the key is unset.
+- Hardened prototype CommonGrants feeds (`grant_engine/common_grants.py`) to clearly distinguish `source_unavailable` network/HTTP outages from genuine `0 opportunities found` (`status: "empty"`) responses in `discover` output, and added `public_url` validation before feed requests.
+- Added machine-readable `routes.json` at the repository root cataloging every CLI command, data source, auth requirement (`none_offline`, `keyless`, `SIMPLER_GRANTS_API_KEY`), and `$0` public-API cost tag.
+- Updated `grant_engine/data/us-sources.json` (7 structured-discovery sources across 4 adapters within the 115-source, 56-jurisdiction registry), `grant_engine/__init__.py` (prefer checkout `VERSION` over stale editable metadata), `docs/COVERAGE.md`, `docs/AGENT-RECIPE.md`, `docs/SOURCE-RESEARCH.md`, `docs/RUNTIME.md`, `docs/GRANT-RECIPE.md`, `AGENTS.md`, `CITATION.cff`, and `README.md`. Retained the verified safe `pypdf>=6,<7` optional PDF bound.
+- Synced `.legends-router-pin` (`ff90a8bd2348`) and vendored `skills/cto-legends/SKILL.md` with LF line endings.
+
 ## 0.3.5 - 2026-11-22
 
 - Sync vendored `cto-legends` router skill pin (`69ddc4f68faa`), enforce LF line endings via `.gitattributes`, and standardize release artifact checksums.

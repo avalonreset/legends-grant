@@ -1,6 +1,6 @@
 # legends-grant agent recipe
 
-Complete CLI reference and execution workflow for `legends-grant` (`python -m grant_engine`). See also [docs/GRANT-RECIPE.md](GRANT-RECIPE.md) and [docs/RUNTIME.md](RUNTIME.md).
+Complete CLI reference and execution workflow for `legends-grant` (`python -m grant_engine`). See also [routes.json](../routes.json), [docs/GRANT-RECIPE.md](GRANT-RECIPE.md), and [docs/RUNTIME.md](RUNTIME.md).
 
 ## CLI Subcommand Reference
 
@@ -8,11 +8,13 @@ Run all commands via `python -m grant_engine` (or the installed `grant-engine` e
 
 | Subcommand | Command Syntax | Purpose | Network / Side Effects |
 | --- | --- | --- | --- |
-| `doctor` | `python -m grant_engine doctor` | Check offline package readiness, 115-source registry count, and optional `pypdf` availability | Offline, read-only |
+| `doctor` | `python -m grant_engine doctor` | Check offline package readiness, 115-source registry count, configured adapters, optional `pypdf`, and `SIMPLER_GRANTS_API_KEY` presence boolean | Offline, read-only |
 | `sources` | `python -m grant_engine sources [--registry REG] [--jurisdiction J] [--applicant-type A] [--purpose P] [--output OUT.json] [--overwrite]` | List and filter the nationwide 115-source grant registry | Offline |
 | `plan` | `python -m grant_engine plan [--registry REG] [--jurisdiction J] [--applicant-type A] [--purpose P] [--output OUT.json] [--overwrite]` | Rank candidate sources and emit explicit agent research tasks for unadapted sources | Offline |
-| `discover` (`grants-gov`) | `python -m grant_engine discover grants-gov --query QUERY [--limit 25] [--page-size 25] --output OUT.json [--overwrite]` | Retrieve bounded federal opportunity hits and details from `api.grants.gov` | Public HTTPS (`api.grants.gov`), writes `OUT.json` |
-| `discover` (`common-grants`) | `python -m grant_engine discover common-grants --base-url URL --source-id ID [--limit 25] [--page-size 25] --output OUT.json [--overwrite]` | Retrieve bounded opportunities from vetted state CommonGrants feeds (`commongrants-ca`, `commongrants-pa`, `commongrants-wa`, `commongrants-md`) | Public HTTPS (`*.api.cg.a6lab.ai`), writes `OUT.json` |
+| `discover` (`grants-gov`) | `python -m grant_engine discover grants-gov --query QUERY [--limit 25] [--page-size 25] --output OUT.json [--overwrite]` | Retrieve bounded federal opportunity hits and details from `api.grants.gov` (keyless) | Public HTTPS (`api.grants.gov`), writes `OUT.json` |
+| `discover` (`simpler-grants`) | `python -m grant_engine discover simpler-grants --query QUERY [--limit 25] [--page-size 25] --output OUT.json [--overwrite]` | Retrieve bounded federal opportunities from `api.simpler.grants.gov/v1` with dual-ID crosswalk when `SIMPLER_GRANTS_API_KEY` is set (`60 req/min`, `10,000 req/day`); graceful keyless fallback when unset | Public HTTPS (`api.simpler.grants.gov`), writes `OUT.json` |
+| `discover` (`usaspending`) | `python -m grant_engine discover usaspending --query QUERY [--state ST] [--start-date YYYY-MM-DD --end-date YYYY-MM-DD] [--limit 25] [--page-size 25] --output OUT.json [--overwrite]` | Retrieve keyless historical federal grant awards from `api.usaspending.gov/api/v2` as typed `historical_award` evidence records | Public HTTPS (`api.usaspending.gov`), writes `OUT.json` |
+| `discover` (`common-grants`) | `python -m grant_engine discover common-grants --base-url URL --source-id ID [--limit 25] [--page-size 25] --output OUT.json [--overwrite]` | Retrieve bounded opportunities from vetted state CommonGrants prototype feeds (`commongrants-ca`, `commongrants-pa`, `commongrants-wa`, `commongrants-md`) with explicit `source_unavailable` vs `empty` reporting | Public HTTPS (`*.api.cg.a6lab.ai`), writes `OUT.json` |
 | `ingest` | `python -m grant_engine ingest --db DB.sqlite --input PACKET.json` | Ingest normalized public opportunity packets into the append-only SQLite evidence store | Local SQLite write |
 | `search` | `python -m grant_engine search --db DB.sqlite [--query Q] [--status S] [--record-type T] [--jurisdiction J] [--limit 25] [--output OUT.json] [--overwrite]` | Search local SQLite evidence with freshness and source-authority labels | Offline |
 | `report` | `python -m grant_engine report --db DB.sqlite [--output OUT.md] [--overwrite]` | Render human-readable summary of stored public opportunities and unassessed eligibility | Offline |
@@ -40,7 +42,11 @@ Run all commands via `python -m grant_engine` (or the installed `grant-engine` e
 
    ```bash
    python -m grant_engine discover grants-gov --query "workforce training" --limit 10 --output federal.json
+   python -m grant_engine discover usaspending --query "workforce training" --state PA --limit 10 --output historical-awards.json
+   # Optional when SIMPLER_GRANTS_API_KEY is configured (graceful fallback when unset):
+   python -m grant_engine discover simpler-grants --query "workforce training" --limit 10 --output simpler-federal.json
    python -m grant_engine ingest --db evidence.sqlite --input federal.json
+   python -m grant_engine ingest --db evidence.sqlite --input historical-awards.json
    python -m grant_engine check --db evidence.sqlite
    ```
 
@@ -64,7 +70,7 @@ Run all commands via `python -m grant_engine` (or the installed `grant-engine` e
 
 - Zero browser state or local desktop credential store reads (`Local State`, `Login Data`, `Cookies`, `IndexedDB`, `LevelDB`, DPAPI, Keychain).
 - Zero executable shell wrappers (`.ps1`, `.sh`, `.bat`, `.cmd`, `.vbs`, `.wsf`, `.hta`, `.scr`) shipped inside the repository.
-- Outbound network traffic is restricted to explicit user-invoked public HTTPS grant endpoints (`api.grants.gov`, vetted `*.api.cg.a6lab.ai` CommonGrants state feeds, and explicit HTTPS URLs passed to `collect-document`). API feed adapters disable HTTP redirects (`NoRedirect`), while `collect-document` follows at most `max_redirects=5` public HTTPS hops with per-hop SSRF and DNS-pinning validation.
+- Outbound network traffic is restricted to explicit user-invoked public HTTPS grant endpoints (`api.grants.gov`, `api.simpler.grants.gov`, `api.usaspending.gov`, vetted `*.api.cg.a6lab.ai` CommonGrants state feeds, and explicit HTTPS URLs passed to `collect-document`). API feed adapters disable HTTP redirects (`NoRedirect`) and redact credentials from stored requests and errors, while `collect-document` follows at most `max_redirects=5` public HTTPS hops with per-hop SSRF and DNS-pinning validation.
 - All CLI file and directory inputs, outputs, SQLite database paths, and document bundles refuse symlinks (and symlinked non-system parent directories) and require `--overwrite` before replacing existing output files.
 - PDF text extraction runs in a bounded subprocess via `python -m grant_engine.documents` with a 15-second timeout, 200-page limit, and 2-million-character cap, with zero inline `python -c` execution or hidden-window flags.
 - All PNG and WebP assets are stripped of ancillary metadata chunks (`tEXt`, `iTXt`, `zTXt`, `eXIf`, `EXIF`, `XMP`) before commit.

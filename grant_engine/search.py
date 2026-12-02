@@ -14,7 +14,7 @@ MAX_PACKET_BYTES = 50_000_000
 STATUSES = {"unknown", "open", "forecast", "rolling", "closed", "cancelled", "archived"}
 TYPES = {"opportunity", "program", "funder_prospect", "historical_award", "directory"}
 IDENTITY = ("source_id", "program_id", "cycle_id")
-TEXT_KEYS = {"description", "synopsisdescription", "synopsisdesc", "summary", "abstract", "purpose", "objectives"}
+TEXT_KEYS = {"description", "synopsisdescription", "synopsisdesc", "summary", "summarydescription", "abstract", "purpose", "objectives"}
 RESTRICTION_KEYS = {"eligibility", "eligibilitydescription", "applicanteligibilitydesc",
                     "applicanteligibilitydescription", "restrictions", "geographicrestrictions",
                     "eligibilitycriteria", "eligibleapplicants", "acceptedapplicanttypes", "applicanttypes"}
@@ -48,7 +48,7 @@ def _field_text(value):
     if isinstance(value, list):
         return [text for item in value for text in _field_text(item)]
     if isinstance(value, dict):
-        return [text for key, item in value.items() if key in {"value", "description", "name", "label", "text"}
+        return [text for key, item in value.items() if key in {"value", "description", "summary_description", "name", "label", "text"}
                 for text in _field_text(item)]
     return []
 
@@ -79,7 +79,7 @@ def _scope(record):
     source = record["source_id"]
     if source in {"commongrants-ca", "commongrants-pa", "commongrants-wa", "commongrants-md"}:
         scopes.add(source.rsplit("-", 1)[1].upper())
-    elif source == "grants-gov":
+    elif source in {"grants-gov", "simpler-grants", "usaspending"}:
         scopes.add("US")
     return sorted(scopes)
 
@@ -162,7 +162,11 @@ def search(packet, query="", *, status=None, record_type=None, jurisdiction=None
             labels.append("loan_or_mixed_instrument")
         if metadata.get("is_confirmed_grant") is not True:
             labels.append("grant_instrument_unconfirmed")
-        authority = metadata.get("authority") or ("official-federal-index" if record["source_id"] == "grants-gov" else "unspecified")
+        authority = metadata.get("authority") or (
+            "official-federal-historical-award" if record["source_id"] == "usaspending"
+            else "official-federal-index" if record["source_id"] in {"grants-gov", "simpler-grants"}
+            else "unspecified"
+        )
         matches.append({**{key: record[key] for key in IDENTITY}, "title": title,
                         "description": description, "url": record["url"],
                         "status": record["status"], "record_type": record["record_type"],

@@ -2,7 +2,7 @@
 
 Coverage means discovery routes, not collected opportunities or eligibility.
 Source inventories may grow. The current contract is 56 US jurisdictions and
-five configured structured-discovery routes using two implemented adapters.
+seven configured structured-discovery routes using four implemented adapters.
 """
 
 import contextlib
@@ -70,17 +70,20 @@ class RegistryTests(unittest.TestCase):
         configured = Counter(
             source["adapter"] for source in self.sources if source.get("adapter")
         )
-        self.assertEqual(configured, {"grants-gov": 1, "common-grants": 4})
+        self.assertEqual(
+            configured,
+            {"grants-gov": 1, "simpler-grants": 1, "usaspending": 1, "common-grants": 4},
+        )
         routes = plan(self.sources)
         structured = [r for r in routes if r["action"] == "structured_discovery"]
-        self.assertEqual(len(structured), 5)
+        self.assertEqual(len(structured), 7)
         self.assertEqual(
             {r["id"] for r in structured},
             {s["id"] for s in self.sources if s.get("adapter")},
         )
         self.assertEqual(
             sum(r["action"] == "agent_research" for r in routes),
-            len(self.sources) - 5,
+            len(self.sources) - 7,
         )
 
     def test_prototype_feeds_are_not_official_state_sources(self):
