@@ -1,5 +1,6 @@
 """Hermetic unit tests for v0.4.0 adapters, outage classification, and routes.json."""
 import contextlib
+import importlib.util
 import io
 import json
 import os
@@ -10,19 +11,22 @@ from pathlib import Path
 from unittest.mock import patch
 from urllib.error import HTTPError, URLError
 
-from grant_engine.__main__ import main
+import grant_engine
+from grant_engine.__main__ import main, write as cli_write
 from grant_engine.common_grants import discover as discover_common
-from grant_engine.core import Store, normalize, report
+from grant_engine.core import Store, canonical, normalize, public_only, report
 from grant_engine.search import search
 from grant_engine.simpler_grants import (
     API_KEY_ENV,
     NoRedirect as SimplerNoRedirect,
     RateLimitError,
+    _parse_retry_after,
     discover as discover_simpler,
     post as simpler_post,
 )
 from grant_engine.usaspending import (
     NoRedirect as UsaSpendingNoRedirect,
+    _clean_amount,
     discover as discover_usaspending,
     post as usaspending_post,
 )
@@ -52,6 +56,16 @@ class _FakeOpener:
     def open(self, request, timeout=None):
         self.requests.append((request, timeout))
         return self.handler(request, timeout)
+
+
+class _TrackedHTTPError(HTTPError):
+    def __init__(self, url, code, msg, hdrs, fp=None):
+        super().__init__(url, code, msg, hdrs, fp)
+        self.closed = False
+
+    def close(self):
+        self.closed = True
+        super().close()
 
 
 class USAspendingAdapterTests(unittest.TestCase):
@@ -225,6 +239,88 @@ class USAspendingAdapterTests(unittest.TestCase):
             with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
                 discover_usaspending(**kwargs)
 
+    def test_discover_classifies_4xx_invalid_request_vs_outage_and_closes_http_error(self):
+        for status_code, expected_status, expected_unavailable in (
+            (400, "invalid_request", False),
+            (422, "invalid_request", False),
+            (404, "source_unavailable", True),
+            (408, "source_unavailable", True),
+            (429, "source_unavailable", True),
+            (503, "source_unavailable", True),
+        ):
+            with self.subTest(status_code=status_code):
+                err = _TrackedHTTPError(
+                    "https://api.usaspending.gov/api/v2/search/spending_by_award/",
+                    status_code,
+                    "err",
+                    Message(),
+                    None,
+                )
+
+                def fail(payload, exc=err):
+                    raise exc
+
+                packet = discover_usaspending("workforce", transport=fail)
+                self.assertTrue(err.closed)
+                self.assertEqual(packet["run"]["status"], expected_status)
+                self.assertEqual(packet["run"]["source_unavailable"], expected_unavailable)
+                self.assertEqual(packet["run"]["errors"][0]["code"], expected_status)
+                self.assertEqual(packet["run"]["errors"][0]["http_status"], status_code)
+
+    def test_state_scoped_usaspending_does_not_match_other_states(self):
+        def transport(payload):
+            return {
+                "results": [self._sample_award(1)],
+                "page_metadata": {"page": 1, "hasNext": False},
+            }
+
+        pa_packet = discover_usaspending("workforce", state="PA", transport=transport)
+        store = Store(":memory:")
+        try:
+            self.assertEqual(store.ingest(pa_packet), 1)
+            pa_hits = search(store.export(), "clean energy", jurisdiction="PA")
+            self.assertEqual(pa_hits["matched_count"], 1)
+            self.assertEqual(pa_hits["results"][0]["source_jurisdictions"], ["PA"])
+            us_hits = search(store.export(), "clean energy", jurisdiction="US")
+            self.assertEqual(us_hits["matched_count"], 1)
+            ca_hits = search(store.export(), "clean energy", jurisdiction="CA")
+            self.assertEqual(ca_hits["matched_count"], 0)
+        finally:
+            store.close()
+
+        unscoped_packet = discover_usaspending("workforce", transport=transport)
+        store2 = Store(":memory:")
+        try:
+            self.assertEqual(store2.ingest(unscoped_packet), 1)
+            ca_hits_unscoped = search(store2.export(), "clean energy", jurisdiction="CA")
+            self.assertEqual(ca_hits_unscoped["matched_count"], 1)
+            self.assertEqual(ca_hits_unscoped["results"][0]["source_jurisdictions"], ["US"])
+        finally:
+            store2.close()
+
+    def test_clean_amount_rejects_non_finite_and_overflow_and_collapses_title_newlines(self):
+        for bad in ("NaN", "Infinity", "-Infinity", "1e500", float("nan"), float("inf"), float("-inf"), 10**400):
+            with self.subTest(bad=repr(bad)):
+                self.assertIsNone(_clean_amount(bad))
+
+        award = self._sample_award(1)
+        award["Award Amount"] = "NaN"
+        award["Total Outlays"] = "1e500"
+        award["Description"] = "Line one\r\nLine two\t  Line three"
+
+        packet = discover_usaspending(
+            "workforce",
+            transport=lambda payload: {"results": [award], "page_metadata": {"page": 1, "hasNext": False}},
+        )
+        self.assertEqual(packet["run"]["status"], "ok")
+        rec = packet["records"][0]
+        self.assertIsNone(rec["metadata"]["award_amount"])
+        self.assertIsNone(rec["metadata"]["total_outlays"])
+        self.assertNotIn("\n", rec["title"])
+        self.assertNotIn("\r", rec["title"])
+        self.assertIn("Line one Line two Line three", rec["title"])
+        json.dumps(packet, allow_nan=False)
+
 
 class SimplerGrantsAdapterTests(unittest.TestCase):
     def _sample_item(self, idx=1, legacy_id=356700):
@@ -319,6 +415,18 @@ class SimplerGrantsAdapterTests(unittest.TestCase):
 
         self.assertEqual(len(calls), 2)
         self.assertEqual(calls[0][1], secret_key)
+        self.assertEqual(
+            calls[0][0]["pagination"],
+            {
+                "page_offset": 1,
+                "page_size": 1,
+                "sort_order": [
+                    {"order_by": "opportunity_id", "sort_direction": "descending"}
+                ],
+            },
+        )
+        self.assertNotIn("order_by", calls[0][0]["pagination"])
+        self.assertNotIn("sort_direction", calls[0][0]["pagination"])
         self.assertEqual(len(sleeps), 1)
         self.assertAlmostEqual(sleeps[0], 0.8, places=5)
         self.assertEqual(packet["run"]["pacing_sleeps"], 1)
@@ -387,6 +495,137 @@ class SimplerGrantsAdapterTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             simpler_post({"query": "workforce"}, "bad\r\nX-Injected: 1")
 
+    def test_discover_enforces_query_max_length_100(self):
+        called = []
+
+        def transport(payload, key):
+            called.append(payload)
+            return {
+                "data": [],
+                "pagination_info": {
+                    "page_offset": 1,
+                    "page_size": 25,
+                    "total_records": 0,
+                    "total_pages": 0,
+                },
+            }
+
+        with self.assertRaises(ValueError):
+            discover_simpler("a" * 101, api_key="VALID-KEY", transport=transport)
+        self.assertEqual(called, [])
+
+        packet = discover_simpler("a" * 100, api_key="VALID-KEY", transport=transport)
+        self.assertEqual(packet["run"]["status"], "empty")
+        self.assertEqual(len(called), 1)
+
+    def test_discover_classifies_4xx_invalid_request_vs_outage_and_closes_http_error(self):
+        for status_code, expected_status, expected_unavailable in (
+            (400, "invalid_request", False),
+            (422, "invalid_request", False),
+            (401, "auth_error", False),
+            (403, "auth_error", False),
+            (404, "source_unavailable", True),
+            (408, "source_unavailable", True),
+            (503, "source_unavailable", True),
+        ):
+            with self.subTest(status_code=status_code):
+                err = _TrackedHTTPError(
+                    "https://api.simpler.grants.gov/v1/opportunities/search",
+                    status_code,
+                    "err",
+                    Message(),
+                    None,
+                )
+
+                def fail(payload, key, exc=err):
+                    raise exc
+
+                packet = discover_simpler("workforce", api_key="VALID-KEY", transport=fail)
+                self.assertTrue(err.closed)
+                self.assertEqual(packet["run"]["status"], expected_status)
+                self.assertEqual(packet["run"]["source_unavailable"], expected_unavailable)
+                self.assertEqual(packet["run"]["errors"][0]["code"], expected_status)
+                self.assertEqual(packet["run"]["errors"][0]["http_status"], status_code)
+
+    def test_post_closes_http_error_on_429_and_500(self):
+        headers = Message()
+        headers["Retry-After"] = "15"
+        err_429 = _TrackedHTTPError("https://api.simpler.grants.gov/v1/opportunities/search", 429, "limit", headers, None)
+        opener_429 = _FakeOpener(lambda req, timeout: (_ for _ in ()).throw(err_429))
+        with patch("grant_engine.simpler_grants.build_opener", return_value=opener_429):
+            with self.assertRaises(RateLimitError):
+                simpler_post({"query": "workforce"}, "TEST-KEY-123")
+        self.assertTrue(err_429.closed)
+
+        err_500 = _TrackedHTTPError("https://api.simpler.grants.gov/v1/opportunities/search", 500, "err", Message(), None)
+        opener_500 = _FakeOpener(lambda req, timeout: (_ for _ in ()).throw(err_500))
+        with patch("grant_engine.simpler_grants.build_opener", return_value=opener_500):
+            with self.assertRaises(HTTPError):
+                simpler_post({"query": "workforce"}, "TEST-KEY-123")
+        self.assertTrue(err_500.closed)
+
+    def test_retry_after_and_min_interval_reject_non_finite_and_unbounded(self):
+        self.assertIsNone(_parse_retry_after({"Retry-After": "9" * 400}))
+        self.assertIsNone(_parse_retry_after({"Retry-After": "86401"}))
+        self.assertEqual(_parse_retry_after({"Retry-After": "86400"}), 86400)
+        self.assertEqual(_parse_retry_after({"Retry-After": "1.5"}), 1.5)
+
+        for bad_interval in (float("nan"), float("inf"), float("-inf"), -0.1, 60.1, True):
+            with self.subTest(bad_interval=bad_interval), self.assertRaises(ValueError):
+                discover_simpler("workforce", min_interval=bad_interval)
+
+    def test_invalid_ascii_api_key_reports_auth_error_upfront_and_null_title_falls_back(self):
+        called = []
+        for bad_key in ("bad\x07key", "bad\u201cquote\u201d", "bad key with spaces"):
+            with self.subTest(bad_key=repr(bad_key)):
+                with self.assertRaises(ValueError):
+                    simpler_post({"query": "workforce"}, bad_key)
+                packet = discover_simpler("workforce", api_key=bad_key, transport=lambda p, k: called.append((p, k)))
+                self.assertEqual(called, [])
+                self.assertEqual(packet["run"]["status"], "auth_error")
+                self.assertFalse(packet["run"]["source_unavailable"])
+                self.assertEqual(packet["run"]["errors"][0]["code"], "auth_error")
+                self.assertNotIn(bad_key, json.dumps(packet))
+
+        item_with_num = self._sample_item(1)
+        item_with_num["opportunity_title"] = None
+        item_no_num = self._sample_item(2)
+        item_no_num["opportunity_title"] = None
+        item_no_num["opportunity_number"] = None
+        item_with_num["purpose_statement"] = "Solar microgrid resilience"
+        item_with_num["tagline"] = "Clean power initiative"
+        item_with_num["summary"]["applicant_eligibility_description"] = "Rural tribal cooperatives eligible"
+        item_with_num["summary"]["applicant_types"] = ["tribal_governments"]
+
+        def transport(payload, key):
+            return {
+                "data": [item_with_num, item_no_num],
+                "pagination_info": {
+                    "page_offset": 1,
+                    "page_size": 2,
+                    "total_records": 2,
+                    "total_pages": 1,
+                },
+            }
+
+        packet = discover_simpler("microgrid", limit=2, page_size=2, api_key="VALID-KEY", transport=transport)
+        self.assertEqual(packet["run"]["status"], "ok")
+        self.assertEqual(packet["records"][0]["title"], "DOL-ETA-2026-001")
+        self.assertEqual(
+            packet["records"][1]["title"],
+            "Untitled opportunity (00000000-0000-4000-8000-000000000002)",
+        )
+
+        store = Store(":memory:")
+        try:
+            store.ingest(packet)
+            for term in ("tribal", "cooperatives", "microgrid", "initiative"):
+                with self.subTest(term=term):
+                    found = search(store.export(), term)
+                    self.assertEqual(found["matched_count"], 1)
+        finally:
+            store.close()
+
 
 class CommonGrantsOutageHardeningTests(unittest.TestCase):
     def test_empty_feed_is_distinct_from_source_unavailable(self):
@@ -428,6 +667,12 @@ class CommonGrantsOutageHardeningTests(unittest.TestCase):
 
                 rendered = report({"records": [], "runs": [run]})
                 self.assertIn("status=source_unavailable", rendered)
+
+    def test_http_error_closed_deterministically(self):
+        err = _TrackedHTTPError("https://pa.api.cg.a6lab.ai/common-grants/opportunities", 503, "down", Message(), None)
+        packet = discover_common("https://pa.api.cg.a6lab.ai", "commongrants-pa", transport=lambda u: (_ for _ in ()).throw(err))
+        self.assertTrue(err.closed)
+        self.assertEqual(packet["run"]["status"], "source_unavailable")
 
 
 class CLIV04IntegrationTests(unittest.TestCase):
@@ -502,6 +747,103 @@ class CLIV04IntegrationTests(unittest.TestCase):
         packet = json.loads(out.read_text(encoding="utf-8"))
         self.assertTrue(packet["run"]["source_unavailable"])
         self.assertEqual(packet["run"]["status"], "source_unavailable")
+
+    def test_cli_discover_rejects_unsupported_adapter_flags(self):
+        out = self.root / "rejected.json"
+        cases = (
+            ("discover", "grants-gov", "--query", "workforce", "--state", "PA", "--output", out),
+            ("discover", "grants-gov", "--query", "workforce", "--start-date", "2025-01-01", "--output", out),
+            ("discover", "grants-gov", "--query", "workforce", "--base-url", "https://pa.api.cg.a6lab.ai", "--output", out),
+            ("discover", "simpler-grants", "--query", "workforce", "--state", "PA", "--output", out),
+            ("discover", "simpler-grants", "--query", "workforce", "--end-date", "2025-12-31", "--output", out),
+            ("discover", "simpler-grants", "--query", "workforce", "--source-id", "commongrants-pa", "--output", out),
+            ("discover", "usaspending", "--query", "workforce", "--base-url", "https://pa.api.cg.a6lab.ai", "--output", out),
+            ("discover", "usaspending", "--query", "workforce", "--source-id", "commongrants-pa", "--output", out),
+            (
+                "discover", "common-grants",
+                "--base-url", "https://pa.api.cg.a6lab.ai",
+                "--source-id", "commongrants-pa",
+                "--state", "PA",
+                "--output", out,
+            ),
+            (
+                "discover", "common-grants",
+                "--base-url", "https://pa.api.cg.a6lab.ai",
+                "--source-id", "commongrants-pa",
+                "--start-date", "2025-01-01",
+                "--output", out,
+            ),
+        )
+        for cmd in cases:
+            with self.subTest(cmd=cmd):
+                code, stdout, stderr = self.invoke(*cmd)
+                self.assertEqual(code, 2)
+                self.assertEqual(stdout, "")
+                self.assertTrue(stderr.strip())
+                self.assertFalse(out.exists())
+
+    def test_cli_doctor_accepts_offline_flag(self):
+        code, stdout, stderr = self.invoke("doctor", "--offline")
+        self.assertEqual((code, stderr), (0, ""))
+        payload = json.loads(stdout)
+        self.assertTrue(payload["ok"])
+        self.assertFalse(payload["network_tested"])
+
+
+class SecurityAndReleaseRegressionTests(unittest.TestCase):
+    def test_json_emitters_reject_nan_and_infinity(self):
+        for bad in (float("nan"), float("inf"), float("-inf")):
+            with self.subTest(bad=bad):
+                with self.assertRaises(ValueError):
+                    canonical({"value": bad})
+                with self.assertRaises(ValueError):
+                    cli_write({"value": bad})
+
+    def test_public_only_redacts_header_style_sensitive_keys(self):
+        raw = {
+            "X-API-Key": "secret-1",
+            "X-SGG-Token": "secret-2",
+            "X-SGG-Internal-Token": "secret-3",
+            "X-Auth": "secret-4",
+            "client_secret": "secret-5",
+            "auth_token": "secret-6",
+            "api_token": "secret-7",
+            "safe": "ok",
+        }
+        cleaned = public_only(raw, redact=True)
+        self.assertEqual(cleaned, {"safe": "ok"})
+        with self.assertRaises(ValueError):
+            public_only({"X-API-Key": "secret-1"}, redact=False)
+
+    def test_version_matches_repo_version_with_module_marker(self):
+        expected = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
+        self.assertTrue((ROOT / ".legends-module").is_file())
+        self.assertEqual(grant_engine.__version__, expected)
+
+    def test_banner_json_and_check_release_forbidden_path_patterns(self):
+        spec = importlib.util.spec_from_file_location("check_release", ROOT / "scripts" / "check_release.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+
+        banner_text = (ROOT / "assets" / "banner.json").read_text(encoding="utf-8")
+        banner_doc = json.loads(banner_text)
+        self.assertEqual(banner_doc.get("output_dir"), "assets")
+        for pat in module.FORBIDDEN_TEXT_PATTERNS:
+            self.assertIsNone(pat.search(banner_text), pat.pattern)
+
+        samples = [
+            "C:" + "\\" + "Users" + "\\" + "alice" + "\\tmp",
+            "C:" + "\\\\" + "Users" + "\\\\" + "alice" + "\\\\tmp",
+            "C:" + "/Users/" + "alice/tmp",
+            "/ho" + "me/alice/work",
+            "E:" + "\\" + "emp" + "ire\\inbox",
+            "E:" + "\\\\" + "emp" + "ire\\\\inbox",
+            "E:" + "/" + "emp" + "ire/inbox",
+            "/mnt/e/" + "emp" + "ire/inbox",
+        ]
+        for sample in samples:
+            with self.subTest(sample=sample):
+                self.assertTrue(any(pat.search(sample) for pat in module.FORBIDDEN_TEXT_PATTERNS))
 
 
 class RoutesManifestTests(unittest.TestCase):

@@ -31,13 +31,22 @@ def get(url):
     return public_only(json.loads(raw), redact=True)
 
 
+def _close_http_error(exc):
+    try:
+        exc.close()
+    except Exception:
+        pass
+
+
 def _classify_error(exc, page):
     if isinstance(exc, HTTPError):
+        code = exc.code
+        _close_http_error(exc)
         return (
             {
                 "error_type": "HTTPError",
                 "code": "source_unavailable",
-                "http_status": exc.code,
+                "http_status": code,
                 "page": page,
             },
             "source_unavailable",

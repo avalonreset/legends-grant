@@ -21,7 +21,7 @@ battle: no win rate, no benchmark, no workflow-vs-baseline claim.
 ## Revisions verified
 
 Battle artifacts live in the reviewer's scratch dir
-`E:\legends-grant-proposal-battle-20261002` (not committed).
+`<scratch-dir>` (not committed).
 Committed collateral from this review is this report plus
 `tests/test_proposal_battle.py` (14 CLI-level tests, unchanged:
 reviewed, no fixes needed).
@@ -282,14 +282,14 @@ expectation:
 ```powershell
 python -m unittest tests.test_proposal_battle -v
 python -m unittest discover -s tests
-bash /mnt/e/legends-grant-proposal-battle-20261002/engine-cases/run_cases.sh
+bash <scratch-dir>/engine-cases/run_cases.sh
 ```
 
 Results observed in this session: Linux battle suite 14/14 OK;
 Linux full suite 246/246 OK; engine harness all rows as expected
 with `results.tsv` identical to the preserved run; Windows battle
-suite via the `muse-windows` bridge (native Windows Python
-`E:\legends-grant-release-test-20261002\Scripts\python.exe`) 14
+suite (native Windows Python
+`<venv-dir>\Scripts\python.exe`) 14
 ran, 13 pass, 1 platform skip (symlink creation refused by the
 OS; the same test passes on Linux). Parent's runs on nearby
 trees: Windows full 245 passed 2 skips; Linux full 246 passed.
@@ -299,7 +299,7 @@ least one alphanumeric).
 
 ## Acceptance recommendation
 
-October 3 final recheck: an independent Muse Max review verified the current
+October 3 final recheck: an independent review verified the current
 fingerprints, ran all 246 Linux tests and 14 battle tests successfully, and
 directly tested output collision and database guards with targets unchanged.
 The Windows parent ran 246 tests, with 244 passing and two permission skips.

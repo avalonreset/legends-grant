@@ -14,7 +14,11 @@ MAX_PACKET_BYTES = 50_000_000
 STATUSES = {"unknown", "open", "forecast", "rolling", "closed", "cancelled", "archived"}
 TYPES = {"opportunity", "program", "funder_prospect", "historical_award", "directory"}
 IDENTITY = ("source_id", "program_id", "cycle_id")
-TEXT_KEYS = {"description", "synopsisdescription", "synopsisdesc", "summary", "summarydescription", "abstract", "purpose", "objectives"}
+TEXT_KEYS = {
+    "description", "synopsisdescription", "synopsisdesc", "summary",
+    "summarydescription", "abstract", "purpose", "purposestatement",
+    "objectives", "tagline",
+}
 RESTRICTION_KEYS = {"eligibility", "eligibilitydescription", "applicanteligibilitydesc",
                     "applicanteligibilitydescription", "restrictions", "geographicrestrictions",
                     "eligibilitycriteria", "eligibleapplicants", "acceptedapplicanttypes", "applicanttypes"}
@@ -63,7 +67,7 @@ def _descriptions(value, depth=0, source_fields=False):
             tag = re.sub(r"[^a-z]", "", key.lower())
             if tag in TEXT_KEYS or (source_fields and tag in RESTRICTION_KEYS):
                 result.extend(_field_text(item))
-            elif isinstance(item, (dict, list)):
+            if isinstance(item, (dict, list)):
                 result.extend(_descriptions(item, depth + 1, source_fields))
     elif isinstance(value, list):
         for item in value:
@@ -79,7 +83,7 @@ def _scope(record):
     source = record["source_id"]
     if source in {"commongrants-ca", "commongrants-pa", "commongrants-wa", "commongrants-md"}:
         scopes.add(source.rsplit("-", 1)[1].upper())
-    elif source in {"grants-gov", "simpler-grants", "usaspending"}:
+    elif source in {"grants-gov", "simpler-grants"} or (source == "usaspending" and not scopes):
         scopes.add("US")
     return sorted(scopes)
 

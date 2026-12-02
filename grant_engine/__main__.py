@@ -79,7 +79,7 @@ def refuse_unsafe_output(output, inputs=()):
 
 
 def write(value, path=None, *, overwrite=False, inputs=()):
-    text = value if isinstance(value, str) else json.dumps(value, indent=2, ensure_ascii=False) + "\n"
+    text = value if isinstance(value, str) else json.dumps(value, indent=2, ensure_ascii=False, allow_nan=False) + "\n"
     if path:
         refuse_unsafe_output(path, inputs)
         target = Path(path)
@@ -97,7 +97,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description="US grant discovery, evidence, reviewed qualification, and proposal drafting tools. No automatic submissions.")
     parser.add_argument("--version", action="version", version=__version__)
     sub = parser.add_subparsers(dest="command", required=True)
-    sub.add_parser("doctor", help="Offline package and registry readiness; no network calls")
+    child = sub.add_parser("doctor", help="Offline package and registry readiness; no network calls")
+    child.add_argument("--offline", action="store_true", help="No-op compatibility flag; doctor is always offline")
     for command in ("sources", "plan"):
         child = sub.add_parser(command, help="List/filter sources" if command == "sources" else "Plan sources and explicit agent research tasks")
         child.add_argument("--registry", default=str(REGISTRY))
@@ -184,6 +185,14 @@ def main(argv=None):
             refuse_unsafe_output(args.output)
             if Path(args.output).exists() and not args.overwrite:
                 raise InputError("Output file exists; choose a new path or pass --overwrite.")
+            if args.adapter != "usaspending" and (
+                args.state is not None or args.start_date is not None or args.end_date is not None
+            ):
+                raise InputError("--state, --start-date, and --end-date are only supported with the usaspending adapter.")
+            if args.adapter != "common-grants" and (
+                args.base_url is not None or args.source_id is not None
+            ):
+                raise InputError("--base-url and --source-id are only supported with the common-grants adapter.")
             if args.adapter == "grants-gov":
                 if not args.query or not args.query.strip():
                     raise InputError("Grants.gov discovery requires --query.")

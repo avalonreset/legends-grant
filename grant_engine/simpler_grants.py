@@ -8,6 +8,7 @@ crashing when SIMPLER_GRANTS_API_KEY is unset.
 """
 import http.client
 import json
+import math
 import os
 import re
 import time
@@ -50,6 +51,17 @@ class RateLimitError(RuntimeError):
         self.retry_after_seconds = retry_after_seconds
 
 
+def _close_http_error(exc):
+    try:
+        exc.close()
+    except Exception:
+        pass
+
+
+def _is_valid_api_key(key):
+    return isinstance(key, str) and bool(key) and all(0x21 <= ord(c) <= 0x7E for c in key)
+
+
 def _parse_retry_after(headers):
     if not headers:
         return None
@@ -57,9 +69,10 @@ def _parse_retry_after(headers):
     if raw is None:
         return None
     text = str(raw).strip()
-    if re.fullmatch(r"\d+(?:\.\d+)?", text):
+    if len(text) <= 12 and re.fullmatch(r"\d+(?:\.\d+)?", text):
         value = float(text)
-        return int(value) if value.is_integer() else value
+        if math.isfinite(value) and 0 <= value <= 86400:
+            return int(value) if value.is_integer() else value
     return None
 
 
@@ -90,7 +103,7 @@ def post(payload, api_key, *, timeout=DEFAULT_TIMEOUT):
     if not isinstance(api_key, str) or not api_key.strip():
         raise ValueError("SIMPLER_GRANTS_API_KEY is required")
     key = api_key.strip()
-    if re.search(r"[\r\n\x00]", key):
+    if not _is_valid_api_key(key):
         raise ValueError("Invalid characters in API key")
     validated = public_url(ENDPOINT)
     if urlsplit(validated).hostname != ALLOWED_HOST:
@@ -111,7 +124,10 @@ def post(payload, api_key, *, timeout=DEFAULT_TIMEOUT):
             raw = response.read(MAX_RESPONSE_BYTES + 1)
     except HTTPError as exc:
         if exc.code == 429:
-            raise RateLimitError(_parse_retry_after(exc.headers)) from None
+            retry_after = _parse_retry_after(exc.headers)
+            _close_http_error(exc)
+            raise RateLimitError(retry_after) from None
+        _close_http_error(exc)
         raise
     if len(raw) > MAX_RESPONSE_BYTES:
         raise ValueError("Response exceeds 10 MB bound")
@@ -137,14 +153,20 @@ def discover(
     if (
         not isinstance(query, str)
         or not query.strip()
+        or len(query.strip()) > 100
         or type(limit) is not int
         or type(page_size) is not int
         or not 1 <= limit <= 1000
         or not 1 <= page_size <= 100
     ):
-        raise ValueError("Query required; limit 1..1000; page_size 1..100")
-    if isinstance(min_interval, bool) or not isinstance(min_interval, (int, float)) or min_interval < 0:
-        raise ValueError("min_interval must be a nonnegative number")
+        raise ValueError("Query required (1..100 chars); limit 1..1000; page_size 1..100")
+    if (
+        isinstance(min_interval, bool)
+        or not isinstance(min_interval, (int, float))
+        or not math.isfinite(min_interval)
+        or not 0 <= min_interval <= 60
+    ):
+        raise ValueError("min_interval must be a finite number in 0..60")
 
     fetched = now()
     rate_limits = {
@@ -183,6 +205,36 @@ def discover(
             "rate_limits": rate_limits,
             "pacing_sleeps": 0,
             "errors": [],
+            "requests": [],
+            "hit_count": None,
+            "records_returned": 0,
+            "cost": {"paid_calls": 0},
+            "limitations": limitations,
+        }
+        return {"schema_version": 1, "records": [], "run": run}
+
+    if not _is_valid_api_key(resolved_key):
+        run = {
+            "source_id": "simpler-grants",
+            "fetched_at": fetched,
+            "adapter_version": "0.4.0",
+            "query": query.strip(),
+            "limit": limit,
+            "complete": False,
+            "bounded": False,
+            "status": "auth_error",
+            "auth_configured": True,
+            "source_unavailable": False,
+            "rate_limits": rate_limits,
+            "pacing_sleeps": 0,
+            "errors": [
+                {
+                    "stage": "auth",
+                    "page": 1,
+                    "error_type": "ValueError",
+                    "code": "auth_error",
+                }
+            ],
             "requests": [],
             "hit_count": None,
             "records_returned": 0,
@@ -233,8 +285,12 @@ def discover(
                 "pagination": {
                     "page_offset": page,
                     "page_size": size,
-                    "order_by": "opportunity_id",
-                    "sort_direction": "descending",
+                    "sort_order": [
+                        {
+                            "order_by": "opportunity_id",
+                            "sort_direction": "descending",
+                        }
+                    ],
                 },
             }
             last_request_at = clock_fn()
@@ -284,9 +340,13 @@ def discover(
                 if not isinstance(item, dict):
                     raise ValueError("Invalid opportunity item")
                 simpler_id = _clean_str(item.get("opportunity_id"))
-                title = _clean_str(item.get("opportunity_title"))
-                if not simpler_id or not title or simpler_id in seen:
-                    raise ValueError("Missing or repeated Simpler opportunity identifier or title")
+                if not simpler_id or simpler_id in seen:
+                    raise ValueError("Missing or repeated Simpler opportunity identifier")
+                title = (
+                    _clean_str(item.get("opportunity_title"))
+                    or _clean_str(item.get("opportunity_number"))
+                    or f"Untitled opportunity ({simpler_id})"
+                )
                 seen.add(simpler_id)
 
                 legacy_raw = item.get("legacy_opportunity_id")
@@ -369,8 +429,11 @@ def discover(
             }
         )
     except HTTPError as exc:
+        code = exc.code
+        headers = exc.headers
+        _close_http_error(exc)
         run["complete"] = False
-        if exc.code == 429:
+        if code == 429:
             run["status"] = "rate_limited"
             run["errors"].append(
                 {
@@ -379,10 +442,10 @@ def discover(
                     "error_type": "RateLimitError",
                     "code": "rate_limited",
                     "http_status": 429,
-                    "retry_after_seconds": _parse_retry_after(exc.headers),
+                    "retry_after_seconds": _parse_retry_after(headers),
                 }
             )
-        elif exc.code in (401, 403):
+        elif code in (401, 403):
             run["status"] = "auth_error"
             run["errors"].append(
                 {
@@ -390,7 +453,19 @@ def discover(
                     "page": page,
                     "error_type": "HTTPError",
                     "code": "auth_error",
-                    "http_status": exc.code,
+                    "http_status": code,
+                }
+            )
+        elif 400 <= code < 500 and code not in (404, 408):
+            run["status"] = "invalid_request"
+            run["source_unavailable"] = False
+            run["errors"].append(
+                {
+                    "stage": "search",
+                    "page": page,
+                    "error_type": "HTTPError",
+                    "code": "invalid_request",
+                    "http_status": code,
                 }
             )
         else:
@@ -402,7 +477,7 @@ def discover(
                     "page": page,
                     "error_type": "HTTPError",
                     "code": "source_unavailable",
-                    "http_status": exc.code,
+                    "http_status": code,
                 }
             )
     except (URLError, TimeoutError, OSError, http.client.HTTPException) as exc:

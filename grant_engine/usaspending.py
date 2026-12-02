@@ -8,6 +8,7 @@ competition or applicant eligibility.
 """
 import http.client
 import json
+import math
 import re
 from datetime import datetime
 from urllib.error import HTTPError, URLError
@@ -53,19 +54,31 @@ def _clean_str(value):
     return text or None
 
 
+def _close_http_error(exc):
+    try:
+        exc.close()
+    except Exception:
+        pass
+
+
 def _clean_amount(value):
     if value is None or isinstance(value, bool):
         return None
     if isinstance(value, (int, float)):
-        return float(value)
+        try:
+            val = float(value)
+        except OverflowError:
+            return None
+        return val if math.isfinite(val) else None
     if isinstance(value, str):
         stripped = value.strip()
         if not stripped:
             return None
         try:
-            return float(stripped)
-        except ValueError:
+            val = float(stripped)
+        except (ValueError, OverflowError):
             return None
+        return val if math.isfinite(val) else None
     return None
 
 
@@ -124,13 +137,27 @@ def post(payload, *, timeout=DEFAULT_TIMEOUT):
 
 def _classify_error(exc, page):
     if isinstance(exc, HTTPError):
+        code = exc.code
+        _close_http_error(exc)
+        if 400 <= code < 500 and code not in (401, 403, 404, 408, 429):
+            return (
+                {
+                    "stage": "search",
+                    "page": page,
+                    "error_type": "HTTPError",
+                    "code": "invalid_request",
+                    "http_status": code,
+                },
+                "invalid_request",
+                False,
+            )
         return (
             {
                 "stage": "search",
                 "page": page,
                 "error_type": "HTTPError",
                 "code": "source_unavailable",
-                "http_status": exc.code,
+                "http_status": code,
             },
             "source_unavailable",
             True,
@@ -313,9 +340,10 @@ def discover(
                 period_start = _clean_str(item.get("Start Date"))
                 period_end = _clean_str(item.get("End Date"))
 
+                compact_description = " ".join(description.split()) if description else None
                 title_detail = (
-                    description[:120] + ("..." if len(description) > 120 else "")
-                    if description
+                    compact_description[:120] + ("..." if len(compact_description) > 120 else "")
+                    if compact_description
                     else (award_id or cycle_id)
                 )
                 title = f"{recipient} - {title_detail}"

@@ -37,7 +37,7 @@ def now():
 
 
 def canonical(value):
-    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
 
 
 def digest(value):
@@ -86,7 +86,13 @@ def normalize_run(run):
     return result
 
 
-SENSITIVE = {"token", "accesstoken", "refreshtoken", "accesskey", "apikey", "authorization", "password", "secret", "ssn", "ein", "applicant", "applicantprofile", "profile", "bankaccount", "clientid"}
+SENSITIVE = {
+    "token", "accesstoken", "refreshtoken", "accesskey", "apikey",
+    "xapikey", "xsggtoken", "xsgginternaltoken", "xauth",
+    "clientsecret", "authtoken", "apitoken",
+    "authorization", "password", "secret", "ssn", "ein",
+    "applicant", "applicantprofile", "profile", "bankaccount", "clientid",
+}
 
 
 def public_only(value, redact=False):

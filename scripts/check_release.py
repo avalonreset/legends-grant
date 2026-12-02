@@ -69,8 +69,10 @@ FORBIDDEN_EXTENSIONS = {
 }
 
 FORBIDDEN_TEXT_PATTERNS = [
-    re.compile(r"[a-z]:\\users\\", re.IGNORECASE),
+    re.compile(r"[a-z]:(?:\\+|/)users(?:\\+|/)", re.IGNORECASE),
     re.compile(r"/Users/[A-Za-z0-9._-]+/"),
+    re.compile(r"/home/[A-Za-z0-9._-]+/"),
+    re.compile(r"(?:[a-z]:(?:\\+|/)|/mnt/[a-z]/)empire\b", re.IGNORECASE),
     re.compile(r"\.tail[a-z0-9]+\.ts\.net", re.IGNORECASE),
     re.compile(r"sk_(?:live|test)_[A-Za-z0-9]{16,}"),
     re.compile(r"rk_(?:live|test)_[A-Za-z0-9]{16,}"),
