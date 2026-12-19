@@ -28,6 +28,7 @@ DEFAULT_TIMEOUT = 30
 RATE_LIMIT_PER_MINUTE = 60
 RATE_LIMIT_PER_DAY = 10_000
 MIN_REQUEST_INTERVAL_SECONDS = 60.0 / RATE_LIMIT_PER_MINUTE
+MAX_QUERY_LENGTH = 350
 
 STATUS_MAP = {
     "posted": "open",
@@ -153,13 +154,13 @@ def discover(
     if (
         not isinstance(query, str)
         or not query.strip()
-        or len(query.strip()) > 100
+        or len(query.strip()) > MAX_QUERY_LENGTH
         or type(limit) is not int
         or type(page_size) is not int
         or not 1 <= limit <= 1000
         or not 1 <= page_size <= 100
     ):
-        raise ValueError("Query required (1..100 chars); limit 1..1000; page_size 1..100")
+        raise ValueError(f"Query required (1..{MAX_QUERY_LENGTH} chars); limit 1..1000; page_size 1..100")
     if (
         isinstance(min_interval, bool)
         or not isinstance(min_interval, (int, float))
@@ -187,7 +188,7 @@ def discover(
         run = {
             "source_id": "simpler-grants",
             "fetched_at": fetched,
-            "adapter_version": "0.4.0",
+            "adapter_version": "0.4.1",
             "query": query.strip(),
             "limit": limit,
             "complete": False,
@@ -217,7 +218,7 @@ def discover(
         run = {
             "source_id": "simpler-grants",
             "fetched_at": fetched,
-            "adapter_version": "0.4.0",
+            "adapter_version": "0.4.1",
             "query": query.strip(),
             "limit": limit,
             "complete": False,
@@ -246,7 +247,7 @@ def discover(
     run = {
         "source_id": "simpler-grants",
         "fetched_at": fetched,
-        "adapter_version": "0.4.0",
+        "adapter_version": "0.4.1",
         "query": query.strip(),
         "limit": limit,
         "complete": False,
@@ -394,6 +395,8 @@ def discover(
                         "program_identity": "unresolved",
                         "open_date_raw": _clean_str(summary.get("post_date")),
                         "close_date_raw": _clean_str(summary.get("close_date")),
+                        # Textual deadline (e.g. "see notice") when close_date is null upstream.
+                        "close_date_description_raw": _clean_str(summary.get("close_date_description")),
                         "award_floor": summary.get("award_floor"),
                         "award_ceiling": summary.get("award_ceiling"),
                         "instrument_raw": instruments,

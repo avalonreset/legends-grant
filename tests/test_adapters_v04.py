@@ -18,6 +18,7 @@ from grant_engine.core import Store, canonical, normalize, public_only, report
 from grant_engine.search import search
 from grant_engine.simpler_grants import (
     API_KEY_ENV,
+    MAX_QUERY_LENGTH,
     NoRedirect as SimplerNoRedirect,
     RateLimitError,
     _parse_retry_after,
@@ -350,6 +351,46 @@ class SimplerGrantsAdapterTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             SimplerNoRedirect().redirect_request(None, None, 302, "", {}, "http://127.0.0.1/private")
 
+    def test_close_date_description_promoted_when_close_date_null(self):
+        see_notice = self._sample_item(1)
+        see_notice["summary"]["close_date"] = None
+        see_notice["summary"]["close_date_description"] = "  Applications accepted until funds are exhausted; see notice.  "
+        dated = self._sample_item(2)
+
+        def transport(payload, key):
+            return {
+                "status_code": 200,
+                "message": "Success",
+                "data": [see_notice, dated],
+                "pagination_info": {"page_offset": 1, "page_size": 2, "total_records": 2, "total_pages": 1},
+            }
+
+        with patch.dict(os.environ, {API_KEY_ENV: "SIMPLER-TEST-KEY"}):
+            packet = discover_simpler(
+                "workforce", limit=2, page_size=2, transport=transport, sleep_fn=lambda seconds: None
+            )
+
+        first, second = packet["records"]
+        self.assertIsNone(first["metadata"]["close_date_raw"])
+        self.assertEqual(
+            first["metadata"]["close_date_description_raw"],
+            "Applications accepted until funds are exhausted; see notice.",
+        )
+        # Raw upstream item stays lossless, including the untrimmed description.
+        self.assertEqual(
+            first["evidence"]["simpler_opportunity"]["summary"]["close_date_description"],
+            see_notice["summary"]["close_date_description"],
+        )
+        self.assertEqual(second["metadata"]["close_date_raw"], "2027-02-15")
+        self.assertIsNone(second["metadata"]["close_date_description_raw"])
+        self.assertEqual(packet["run"]["adapter_version"], "0.4.1")
+        store = Store(":memory:")
+        try:
+            self.assertEqual(store.ingest(packet), 2)
+            self.assertTrue(store.check()["ok"])
+        finally:
+            store.close()
+
     def test_graceful_keyless_fallback_when_env_unset(self):
         called = []
 
@@ -366,6 +407,7 @@ class SimplerGrantsAdapterTests(unittest.TestCase):
         run = packet["run"]
         self.assertFalse(run["complete"])
         self.assertFalse(run["auth_configured"])
+        self.assertEqual(run["adapter_version"], "0.4.1")
         self.assertEqual(run["status"], "api_key_missing")
         self.assertEqual(run["fallback_recommended"], "grants-gov")
         self.assertEqual(run["errors"], [])
@@ -495,7 +537,8 @@ class SimplerGrantsAdapterTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             simpler_post({"query": "workforce"}, "bad\r\nX-Injected: 1")
 
-    def test_discover_enforces_query_max_length_100(self):
+    def test_discover_enforces_query_max_length_350(self):
+        self.assertEqual(MAX_QUERY_LENGTH, 350)
         called = []
 
         def transport(payload, key):
@@ -511,12 +554,29 @@ class SimplerGrantsAdapterTests(unittest.TestCase):
             }
 
         with self.assertRaises(ValueError):
-            discover_simpler("a" * 101, api_key="VALID-KEY", transport=transport)
+            discover_simpler("a" * 351, api_key="VALID-KEY", transport=transport)
         self.assertEqual(called, [])
 
-        packet = discover_simpler("a" * 100, api_key="VALID-KEY", transport=transport)
-        self.assertEqual(packet["run"]["status"], "empty")
-        self.assertEqual(len(called), 1)
+        or_query = " | ".join(
+            [
+                "workforce training",
+                "apprenticeship reimbursement",
+                "small business manufacturing",
+                "rural broadband infrastructure",
+                "clean energy microgrid",
+                "community college equipment",
+            ]
+        )
+        self.assertGreater(len(or_query), 100)
+        self.assertLessEqual(len(or_query), 350)
+        packet_or = discover_simpler(or_query, api_key="VALID-KEY", transport=transport)
+        self.assertEqual(packet_or["run"]["status"], "empty")
+        self.assertEqual(called[-1]["query"], or_query)
+
+        packet_max = discover_simpler("  " + "a" * 350 + "  ", api_key="VALID-KEY", transport=transport)
+        self.assertEqual(packet_max["run"]["status"], "empty")
+        self.assertEqual(called[-1]["query"], "a" * 350)
+        self.assertEqual(len(called), 2)
 
     def test_discover_classifies_4xx_invalid_request_vs_outage_and_closes_http_error(self):
         for status_code, expected_status, expected_unavailable in (
@@ -583,6 +643,7 @@ class SimplerGrantsAdapterTests(unittest.TestCase):
                 packet = discover_simpler("workforce", api_key=bad_key, transport=lambda p, k: called.append((p, k)))
                 self.assertEqual(called, [])
                 self.assertEqual(packet["run"]["status"], "auth_error")
+                self.assertEqual(packet["run"]["adapter_version"], "0.4.1")
                 self.assertFalse(packet["run"]["source_unavailable"])
                 self.assertEqual(packet["run"]["errors"][0]["code"], "auth_error")
                 self.assertNotIn(bad_key, json.dumps(packet))

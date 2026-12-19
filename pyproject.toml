@@ -20,7 +20,7 @@ Issues = "https://github.com/avalonreset/legends-grant/issues"
 Releases = "https://github.com/avalonreset/legends-grant/releases"
 
 [project.optional-dependencies]
-pdf = ["pypdf>=6,<7"]
+pdf = ["pypdf>=7.4.2,<8"]
 
 [project.scripts]
 grant-engine = "grant_engine.__main__:main"

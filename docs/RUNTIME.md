@@ -1,9 +1,9 @@
 # Public evidence runtime
 
-Version 0.4.0. Requires Python 3.11 or newer. The core has no third-party runtime
+Version 0.4.1. Requires Python 3.11 or newer. The core has no third-party runtime
 dependencies or paid API calls; optional `SIMPLER_GRANTS_API_KEY` enables the
 free Simpler.Grants.gov REST v1 lane with graceful keyless fallback when unset.
-The optional `pdf` extra installs pypdf for PDF text extraction. Machine-readable
+The optional `pdf` extra installs pypdf (`>=7.4.2,<8`) for PDF text extraction. Machine-readable
 command and data-source contracts live in `routes.json`. After
 `python -m pip install .`, commands work outside the repository. Use `doctor` for
 offline package readiness. Outputs belong in your working directory, outside
@@ -40,9 +40,13 @@ Grants.gov uses the keyless public search and detail API. USAspending uses the
 keyless API v2 spending search (`POST /api/v2/search/spending_by_award/`) and
 returns typed `historical_award` evidence (`status: archived`) for sector
 citations, never open opportunities. Simpler.Grants.gov uses the REST v1 search
-endpoint when `SIMPLER_GRANTS_API_KEY` is set (60 req/min, 10,000 req/day,
-storing dual IDs alongside legacy Grants.gov IDs) and returns a structured
-`api_key_missing` fallback without crashing when unset. CommonGrants accepts only
+endpoint when `SIMPLER_GRANTS_API_KEY` is set (queries 1..350 chars including
+multi-term `|` OR queries, 60 req/min, 10,000 req/day, storing dual IDs
+alongside legacy Grants.gov IDs) and returns a structured `api_key_missing`
+fallback without crashing when unset. Simpler.Grants.gov automatically disables
+keys after 30 days without use; a dormant key then surfaces as `auth_error`, so
+rotate it and use the keyless `grants-gov` lane meanwhile. A null `close_date`
+may carry a textual deadline in `close_date_description_raw`. CommonGrants accepts only
 the four configured CA, PA, WA and MD AgileSix hosts and distinguishes
 `source_unavailable` network/HTTP errors from genuine `0 opportunities found`
 (`status: empty`) responses. It consumes a published feed; no upstream

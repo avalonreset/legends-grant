@@ -2,6 +2,14 @@
 
 All notable changes to `legends-grant` will be documented here.
 
+## 0.4.1 - 2026-12-19
+
+- Updated the optional PDF extra from `pypdf>=6,<7` to `pypdf>=7.4.2,<8` so `.[pdf]` installs the hardened pypdf 7.x line with parser-level work, memory, and size bounds from 7.0.0 through 7.4.2 (object streams, xref streams, inline images, ASCIIHexDecode, page labels, embedded files, indexed color spaces, `/ToUnicode` cmap work limits, named-destination and outline limits, `EncodedStreamObject`/XObject memory retention fixes, and `ASCII85Decode` memory bounds including the 7.4.2 upper-limit fix). These parser bounds reinforce the existing 15 s, 200-page, and 2M-character isolated worker caps on untrusted downloaded PDFs.
+- Added real-parser PDF tests (`tests/test_pdf_real_parser.py`) driving the isolated `grant_engine.documents` worker with generated fixtures: text extraction, ASCII85Decode stream extraction, blank page (OCR required), RC4-encrypted refusal, the 200/201-page limit, the 2M-character text limit, malformed or truncated PDFs, and an end-to-end `collect_document` run. Skipped when the optional `pdf` extra is not installed; verified against pypdf 7.4.2.
+- Raised the `simpler-grants` search query length ceiling from `100` to `350` characters (`MAX_QUERY_LENGTH = 350`) to match upstream `HHS/simpler-grants-gov` `2026.12.09-1` (`PR #13531`) for multi-term `|` OR queries.
+- Promoted `summary.close_date_description` to `metadata.close_date_description_raw` on `simpler-grants` records so textual deadlines (such as "see notice") surface when `close_date` is null, while preserving the raw upstream item losslessly. Bumped the `simpler-grants` adapter version to `0.4.1`.
+- Documented that Simpler.Grants.gov automatically disables API keys after 30 days without use (surfacing as `auth_error`; rotate the key and fall back to keyless `grants-gov` in the meantime).
+
 ## 0.4.0 - 2026-12-02
 
 - Added keyless USAspending API v2 historical-award adapter (`grant_engine/usaspending.py`, `discover usaspending`) targeting `POST https://api.usaspending.gov/api/v2/search/spending_by_award/` with strict HTTPS/host/NoRedirect/timeout/10 MB guards and typed `historical_award` evidence records (recipient, award amount, agency, CFDA/assistance listing, period) so proposals can cite real past federal awards without confusing them with open competitions.

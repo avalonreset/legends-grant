@@ -1,8 +1,8 @@
 {
   "schema": "legends.routes/v1",
   "module": "legends-grant",
-  "version": "0.4.0",
-  "updated": "2026-12-02",
+  "version": "0.4.1",
+  "updated": "2026-12-19",
   "cost_model": "$0 public-API and offline runtime; zero paid API calls",
   "planes": {
     "offline_local": {
@@ -33,7 +33,7 @@
         "min_interval_seconds": 1.0
       },
       "cost_tag": "$0_public_api",
-      "notes": "Official HHS Simpler.Grants.gov REST v1 search endpoint. Requires free Login.gov-issued SIMPLER_GRANTS_API_KEY header (X-API-Key). Falls back gracefully without crashing when unset; stores dual IDs (opportunity_id + legacy_opportunity_id) alongside Grants.gov."
+      "notes": "Official HHS Simpler.Grants.gov REST v1 search endpoint (queries up to 350 chars, including multi-term | OR queries). Requires free Login.gov-issued SIMPLER_GRANTS_API_KEY header (X-API-Key); upstream auto-disables keys unused for 30 days (surfaces as auth_error). Falls back gracefully without crashing when unset; stores dual IDs (opportunity_id + legacy_opportunity_id) alongside Grants.gov and promotes summary.close_date_description to close_date_description_raw when close_date is null."
     },
     "usaspending_v2": {
       "base_url": "https://api.usaspending.gov/api/v2",
@@ -251,7 +251,7 @@
       "network": true,
       "auth": "SIMPLER_GRANTS_API_KEY",
       "cost_tag": "$0_public_api",
-      "notes": "Bounded REST v1 search on Simpler.Grants.gov with dual-ID crosswalk, 60 req/min pacing, HTTP 429 handling, and graceful keyless fallback."
+      "notes": "Bounded REST v1 search on Simpler.Grants.gov (1..350 char queries) with dual-ID crosswalk, close_date_description_raw promotion, 60 req/min pacing, HTTP 429 handling, and graceful keyless fallback."
     },
     {
       "command": "discover usaspending",

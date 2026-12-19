@@ -8,7 +8,7 @@
 
 ## Optional Dependencies
 
-- **pypdf** (`pypdf>=6,<7`, installed via `.[pdf]`): BSD-3-Clause License. Used optionally for bounded offline PDF text extraction in `grant_engine.documents`.
+- **pypdf** (`pypdf>=7.4.2,<8`, installed via `.[pdf]`): BSD-3-Clause License. Used optionally for bounded offline PDF text extraction in `grant_engine.documents`.
 
 ## Public Data Feeds and Design References
 

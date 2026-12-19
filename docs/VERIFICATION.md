@@ -56,7 +56,9 @@ they do not measure nationwide grant recall or award success.
 The [independent battle report](BATTLE-TEST-2026-10-02.md) records source URLs,
 actual observed failures, fixes and remaining gaps. Raw third-party documents
 stay outside the public release tree. The optional PDF integration was exercised
-with pypdf 6.19.0. The core does not require it or any paid provider.
+with pypdf 6.19.0 and, for 0.4.1, with pypdf 7.4.2 through the real-parser
+worker tests in `tests/test_pdf_real_parser.py`. The core does not require it or
+any paid provider.
 
 ## Independent review and iteration
 
