@@ -6,6 +6,8 @@
 [![jurisdictions](https://img.shields.io/badge/jurisdictions-56%20US%20%28115%20sources%29-000000?style=flat-square&labelColor=000000&color=ff0000)](grant_engine/data/us-sources.json)
 [![license](https://img.shields.io/github/license/avalonreset/legends-grant?label=license&style=flat-square&labelColor=000000&color=666666)](LICENSE)
 
+[![CTO Legends Module](https://img.shields.io/badge/cto--legends-module%20spec%20%26%20handoff-ff0000?style=flat-square&labelColor=000000)](https://cto-legends.com/modules/legends-grant) **Live module spec & agent handoff:** [cto-legends.com/modules/legends-grant](https://cto-legends.com/modules/legends-grant) | **Free AI readiness grader:** [cto-legends.com/grade](https://cto-legends.com/grade)
+
 **US grant discovery CLI (`grant_engine`), append-only SQLite evidence store, verbatim quote-verified eligibility matcher, and exact-cent proposal checker for coding agents across federal (`Grants.gov`, `Simpler.Grants.gov`, `USAspending`), state (`CommonGrants`), local, tribal, and foundation funding with zero paid API keys.**
 
 ![Agent Handoff](assets/cards/r1/slot-1-agent-handoff.svg)
